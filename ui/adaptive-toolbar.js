@@ -2,8 +2,13 @@
 (() => {
   const toolbar = document.querySelector('.classic-toolbar');
   const row = toolbar.querySelector('.tabs-zone');
+  let revision = -1;
   function apply(frame) {
     if (document.body.dataset.layout !== 'adaptive' || !frame) return;
+    if (frame.revision !== undefined) {
+      if (frame.revision < revision) return;
+      revision = frame.revision;
+    }
     const progress = Math.max(0, Math.min(1, Number(frame.progress) || 0));
     document.body.style.setProperty('--adaptive-progress', String(progress));
     document.body.style.setProperty('--adaptive-toolbar-height', `${frame.height}px`);
@@ -28,6 +33,6 @@
     const expanded = state.tabs.length > 1;
     apply(state.adaptiveToolbar?.active ? state.adaptiveToolbar : {expanded,progress:expanded?1:0,height:expanded?88:68});
   }
-  window.souluAdaptiveToolbar = {sync};
+  window.sonectAdaptiveToolbar = {sync};
   window.browserShell.onAdaptiveGeometry?.(apply);
 })();

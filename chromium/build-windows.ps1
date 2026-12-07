@@ -14,9 +14,16 @@ function Invoke-Checked {
 }
 if (!(Test-Path "$repo/.git")) { throw 'Use a git checkout of Soulu' }
 $branch = (& git -C $repo branch --show-current).Trim()
-if ($branch -cne 'chromium-preview') { throw 'Build only the chromium-preview branch' }
+if ($branch -cnotin @('chromium-native', 'chromium-preview')) {
+  throw 'Build only the chromium-native or chromium-preview branch'
+}
+$environmentReport = Join-Path $repo 'chromium-environment.json'
 Invoke-Checked python @("$PSScriptRoot/check_builder.py", '--work-root', $WorkRoot,
-  '--output', "$repo/chromium-environment.json")
+  '--output', $environmentReport)
+if (!$env:vs2026_install) {
+  $builder = Get-Content -LiteralPath $environmentReport -Raw | ConvertFrom-Json
+  $env:vs2026_install = $builder.visual_studio[0]
+}
 New-Item -ItemType Directory -Force $WorkRoot | Out-Null
 $WorkRoot = (Resolve-Path $WorkRoot).Path
 $depot = Join-Path $WorkRoot 'depot_tools'
@@ -31,6 +38,9 @@ if (!(Test-Path "$depot/.git")) {
 $actualDepot = (& git -C $depot rev-parse HEAD).Trim()
 if ($actualDepot -cne $lock.depot_tools.revision) { throw 'Existing depot_tools differs from source lock' }
 $env:PATH = "$depot;$env:PATH"
+if (!(Test-Path -LiteralPath (Join-Path $depot 'python3_bin_reldir.txt'))) {
+  Invoke-Checked (Join-Path $depot 'bootstrap/win_tools.bat') @()
+}
 New-Item -ItemType Directory -Force $checkout | Out-Null
 if (!(Test-Path "$src/.git")) {
   Invoke-Checked git @('init', $src)
@@ -47,8 +57,17 @@ if (Test-Path $gclientPath) {
 } else { [IO.File]::WriteAllText($gclientPath, $gclient) }
 Push-Location $checkout
 try {
-  Invoke-Checked gclient.bat @('sync', '--no-history', '--revision', "src@$($lock.chromium.revision)")
+  # The root is unmanaged and already checked above. A revision override makes
+  # gclient manage the root and reject the generated overlay on subsequent runs.
+  Invoke-Checked gclient.bat @('sync', '--no-history')
 } finally { Pop-Location }
+if ((& git -C $src rev-parse HEAD).Trim() -cne $lock.chromium.revision) {
+  throw 'Dependency sync changed the pinned Chromium revision'
+}
+$root = Split-Path -Parent $PSScriptRoot
+if (-not (Test-Path -LiteralPath "$root/ui/third_party/bergamot-runtime.js")) {
+  Invoke-Checked python @("$root/scripts/build-translation-runtime.py", '--bergamot-only')
+}
 Invoke-Checked python @("$PSScriptRoot/prepare_source.py", '--chromium-src', $src)
 if ($PrepareOnly) { Write-Host 'Source prepared only; browser not built.'; return }
 Push-Location $src
@@ -58,8 +77,11 @@ try {
   Copy-Item "$PSScriptRoot/args.gn" "$out/args.gn" -Force
   Invoke-Checked gn.bat @('gen', 'out/Soulu')
   Invoke-Checked autoninja.bat @('-C', 'out/Soulu', 'chrome', '-j', "$Jobs")
+  $version = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'VERSION') -Raw).Trim()
   $result = [ordered]@{
-    product = 'Soulu Chromium Preview 1 development build'
+    product = 'Sonect'
+    version = $version
+    channel = 'Preview'
     chromium = $lock.chromium
     soulu_commit = (& git -C $repo rev-parse HEAD).Trim()
     native_compilation = 'passed'

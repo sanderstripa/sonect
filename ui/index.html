@@ -4,12 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self';font-src 'self';style-src 'self';script-src 'self' 'wasm-unsafe-eval';worker-src 'self' blob:;connect-src 'self' https://storage.googleapis.com;img-src 'self' data: https: http:;frame-src 'self';">
-  <title>Soulu</title>
+  <title>Sonect</title>
   <link rel="stylesheet" href="geometry.css">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="cef-overrides.css">
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="navigation.css">
+  <link rel="stylesheet" href="bookmarks-sidebar.css">
   <link rel="stylesheet" href="site-reader.css">
   <link rel="stylesheet" href="toolbar-ui.css">
   <link rel="stylesheet" href="vpn-toolbar.css">
@@ -21,9 +22,9 @@
   <div class="window-drag-strip" aria-hidden="true"></div>
 
 
-  <header class="compact-toolbar browser-toolbar" aria-label="Компактная панель Soulu">
+  <header class="compact-toolbar browser-toolbar" aria-label="Компактная панель Sonect">
     <div class="compact-toolbar-surface" data-toolbar-surface>
-      <button class="compact-control sidebar-button" id="compactSidebarButton" data-i18n-title="tabs"><svg viewBox="0 0 24 24"><rect x="3.25" y="4.25" width="17.5" height="15.5" rx="2.4"/><path d="M8.7 4.7v14.6"/></svg></button>
+      <button class="compact-control sidebar-button" id="compactSidebarButton" data-i18n-title="tabs"><svg viewBox="0 0 24 24"><path class="sidebar-icon-fill" d="M8.7 4.25H5.65a2.4 2.4 0 0 0-2.4 2.4v10.7a2.4 2.4 0 0 0 2.4 2.4H8.7Z"/><rect x="3.25" y="4.25" width="17.5" height="15.5" rx="2.4"/><path d="M8.7 4.7v14.6"/></svg></button>
       <button class="compact-control" id="compactBackButton" data-i18n-title="back" disabled><svg viewBox="0 0 24 24"><path d="m14.5 5.5-6 6.5 6 6.5"/></svg></button>
 <button class="compact-control home-button" data-home title="Домой" aria-label="Домой"><svg viewBox="0 0 24 24"><path d="m3 11 9-8 9 8M5 10v11h5v-7h4v7h5V10"/></svg></button>
 
@@ -41,7 +42,7 @@
 
 
       <button class="compact-control downloads-control auto-hidden" id="compactDownloadsButton" data-i18n-title="downloads" aria-expanded="false">
-        <svg class="download-static" viewBox="0 0 24 24"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 19h14"/></svg>
+        <svg class="download-static" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v9m-3.5-3.5 3.5 3.5 3.5-3.5"/></svg>
         <svg class="download-progress" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path class="progress-arc" d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5"/></svg>
         <span class="downloads-badge" id="compactDownloadsBadge"></span>
       </button>
@@ -53,11 +54,11 @@
   </header>
 
 
-  <header class="classic-toolbar browser-toolbar" aria-label="Классическая панель Soulu">
+  <header class="classic-toolbar browser-toolbar" aria-label="Классическая панель Sonect">
     <div class="classic-main-row" data-toolbar-surface>
       <div class="classic-navigation-left">
       <div class="left-controls">
-        <button class="toolbar-button sidebar-button" id="sidebarButton" data-i18n-title="tabs"><svg viewBox="0 0 24 24"><rect x="3.25" y="4.25" width="17.5" height="15.5" rx="2.4"/><path d="M8.7 4.7v14.6"/></svg></button>
+        <button class="toolbar-button sidebar-button" id="sidebarButton" data-i18n-title="tabs"><svg viewBox="0 0 24 24"><path class="sidebar-icon-fill" d="M8.7 4.25H5.65a2.4 2.4 0 0 0-2.4 2.4v10.7a2.4 2.4 0 0 0 2.4 2.4H8.7Z"/><rect x="3.25" y="4.25" width="17.5" height="15.5" rx="2.4"/><path d="M8.7 4.7v14.6"/></svg></button>
         <button class="toolbar-button" id="backButton" data-i18n-title="back" disabled><svg viewBox="0 0 24 24"><path d="m14.5 5.5-6 6.5 6 6.5"/></svg></button>
 <button class="toolbar-button home-button" data-home title="Домой" aria-label="Домой"><svg viewBox="0 0 24 24"><path d="m3 11 9-8 9 8M5 10v11h5v-7h4v7h5V10"/></svg></button>
       </div>
@@ -84,7 +85,7 @@
 
 
       <button class="toolbar-button downloads-control auto-hidden" id="downloadsButton" data-i18n-title="downloads" aria-expanded="false">
-        <svg class="download-static" viewBox="0 0 24 24"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 19h14"/></svg>
+        <svg class="download-static" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v9m-3.5-3.5 3.5 3.5 3.5-3.5"/></svg>
         <svg class="download-progress" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path class="progress-arc" d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5"/></svg>
         <span class="downloads-badge" id="downloadsBadge"></span>
       </button>
@@ -111,7 +112,7 @@
 
   <aside class="sidebar" id="sidebar"><div class="panel-heading"><div><strong data-i18n="tabs">Вкладки</strong><small id="sidebarCount"></small></div><button id="sidebarNewTab">+</button></div><div id="sidebarTabs"></div></aside>
   <aside class="side-panel" id="favoritesPanel"><div class="panel-heading"><div><strong data-i18n="favorites">Избранное</strong><small data-i18n="savedPages">Сохранённые страницы</small></div><button id="addFavoriteButton">☆</button></div><div id="favoritesList"></div></aside>
-  <aside class="side-panel downloads-panel" id="downloadsPanel"><div class="panel-heading"><div><strong data-i18n="downloads">Загрузки</strong><small data-i18n="recentDownloads">Текущие и недавние</small></div><button id="closeDownloads" type="button" title="Закрыть загрузки" aria-label="Закрыть загрузки">×</button></div><div id="downloadsList"></div></aside>
+  <aside class="side-panel downloads-panel" id="downloadsPanel"><div class="panel-heading"><div><strong data-i18n="downloads">Загрузки</strong><small data-i18n="recentDownloads">Текущие и недавние</small></div><button id="closeDownloads" type="button" title="Закрыть загрузки" aria-label="Закрыть загрузки"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><div id="downloadsList"></div></aside>
 
 
   <script src="motion.js"></script><script src="cef-bridge.js"></script>

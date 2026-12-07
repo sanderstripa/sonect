@@ -1,5 +1,27 @@
 (() => {
   'use strict';
+  // A hidden (occluded/minimised) document pauses animations, so code awaiting
+  // Animation.finished would stall until the window is shown again. Jump any
+  // finite animation to its end while hidden so state transitions complete.
+  if (!Element.prototype.animate.sonectHiddenGuard) {
+    const finishNow = animation => {
+      try { animation.finish(); } catch (_) { /* infinite animations stay as they are */ }
+    };
+    const animate = Element.prototype.animate;
+    const guarded = function(...args) {
+      const animation = animate.apply(this, args);
+      if (document.visibilityState === 'hidden') finishNow(animation);
+      return animation;
+    };
+    guarded.sonectHiddenGuard = true;
+    Element.prototype.animate = guarded;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') document.getAnimations().forEach(finishNow);
+    });
+  }
+})();
+(() => {
+  'use strict';
   const preference = matchMedia('(prefers-reduced-motion: reduce)');
   const style = getComputedStyle(document.documentElement);
   const ms = name => parseFloat(style.getPropertyValue('--motion-'+name));
@@ -35,6 +57,6 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', cancel);
   addEventListener('resize', cancel);
   addEventListener('pagehide', cancel);
-  window.souluMotion = Object.freeze({tokens, transaction, cancel,
+  window.sonectMotion = Object.freeze({tokens, transaction, cancel,
     get reduced() { return preference.matches; }, get activeCount() { return active.size; }});
 })();

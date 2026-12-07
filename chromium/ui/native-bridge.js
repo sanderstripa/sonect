@@ -12,7 +12,7 @@
   };
   window.souluChromiumState = state => {
     for (const callback of stateListeners) callback(state);
-    window.__souluEmit?.('state', state);
+    window.__sonectEmit?.('state', state);
   };
   window.souluChromiumReply = (id, success, result) => {
     const item = pending.get(id);
@@ -32,10 +32,16 @@
       onFailure?.(400, 'Missing action'); return;
     }
     const id = String(++sequence);
-    const timeout = setTimeout(() => {
+    const usesFilePicker = data.action === 'settings.chooseFolder' ||
+        data.action === 'browser.downloads.chooseFolder' || data.action === 'browser.bookmarks.export' ||
+        data.action === 'browser.import.file' || data.action === 'browser.import.portable';
+    const waitsForAuthentication = data.action === 'browser.passwords.reveal' ||
+        data.action === 'browser.passwords.copy';
+    const waitsForImport = data.action === 'browser.import.run';
+    const timeout = usesFilePicker || waitsForAuthentication || waitsForImport ? null : setTimeout(() => {
       pending.delete(id);
       onFailure?.(408, 'Native Chromium request timed out');
-    }, 15000);
+    }, ['browser.translate.model', 'browser.adblock.update'].includes(data.action) ? 125000 : 15000);
     pending.set(id, {onSuccess, onFailure, timeout});
     try { chrome.send('soulu.request', [id, data.action, data.payload ?? null]); }
     catch (error) { window.souluChromiumReply(id, false, error.message); }

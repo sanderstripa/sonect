@@ -1,35 +1,8 @@
 (() => {
   'use strict';
   const names={bookmarks:['Закладки и папки','Bookmarks and folders'],history:['История посещений','Browsing history'],passwords:['Сохранённые пароли','Saved passwords'],autofill:['Автозаполнение','Autofill'],tabs:['Открытые вкладки','Open tabs'],favicons:['Значки сайтов','Favicons'],preferences:['Настройки браузера','Browser preferences'],other:['Другие данные','Other data']};
-  const statuses={available:['Доступно','Available'],not_found:['Не найдено','Not found'],action_required:['Требует действия','Action required'],unsupported:['Не поддерживается','Unsupported'],blocked:['Недоступно','Unavailable']};
-  const reasons={
-    passwords:['Экспортируйте пароли штатными средствами браузера и выберите CSV-файл.','Export passwords using the source browser, then choose its CSV file.'],
-    autofill:['В Soulu нет поддерживаемого хранилища адресов и полей форм.','Soulu has no supported address and form autofill store.'],
-    tabs:['Чтение сессий пока не проверено. Приватные вкладки и авторизация не переносятся.','Session reading is not verified. Private tabs and authentication are excluded.'],
-    favicons:['Отдельная база значков пока не переносится. Поддерживаются безопасные значки в HTML-экспорте.','Separate favicon databases are not imported. Safe icons in HTML exports are supported.'],
-    preferences:['Совместимость настроек с Soulu пока не проверена.','Preferences have no verified mapping to Soulu.'],
-    other:['Для загрузок и расширений нет проверенного механизма переноса.','Downloads and extensions have no verified import binding.']
-  };
-  function parseHtml(text) {
-    if(typeof text!=='string'||text.length>20*1024*1024||!/NETSCAPE-Bookmark-file-1/i.test(text)||!/<DL[\s>]/i.test(text))throw Error('Нужен стандартный HTML-экспорт закладок.');
-    // Retain only structural bookmark tags. Never adopt exported DOM, execute
-    // scripts or request remote images/resources from an untrusted export.
-    const safe=text.replace(/<!--[\s\S]*?-->/g,'').replace(/<\/?([a-z][\w:-]*)\b[^>]*>/gi,(tag,name)=>['dl','dt','h3','a','p'].includes(name.toLowerCase())?tag:'');
-    const doc=new DOMParser().parseFromString(safe,'text/html');let count=0;
-    const parse=(dl,depth=0)=>{
-      if(depth>64)throw Error('Слишком глубокая вложенность папок.');const nodes=[];
-      for(const dt of [...dl.children].filter(n=>n.tagName==='DT')){
-        if(++count>20000)throw Error('Слишком много закладок.');
-        const a=dt.querySelector(':scope > a'),h=dt.querySelector(':scope > h3');
-        if(a){const raw=a.getAttribute('href');let url;try{url=new URL(raw);}catch{continue;}if(!['https:','http:'].includes(url.protocol)||url.username||url.password)continue;
-          const n={type:'url',name:a.textContent,url:url.href};const icon=a.getAttribute('icon');if(icon?.length<=65536&&/^data:image\/(png|x-icon);base64,/i.test(icon))n.favicon=icon;nodes.push(n);
-        }else if(h){const nested=dt.querySelector(':scope > dl')||(dt.nextElementSibling?.tagName==='DL'?dt.nextElementSibling:null);nodes.push({type:'folder',name:h.textContent,children:nested?parse(nested,depth+1):[]});}
-      }return nodes;
-    };
-    const root=doc.querySelector('dl');if(!root)throw Error('Неверная структура HTML-экспорта.');const nodes=parse(root);if(!count)throw Error('В файле нет закладок.');return nodes;
-  }
-  async function open() {
-    const ui=window.souluSettings,api=window.browserShell,{t,el,button,dialog}=ui;
+  async function open({ui=window.sonectSettings,api=window.browserShell,sourceHint='',currentProfileOnly=false}={}) {
+    const {t,el,button,dialog}=ui;
     const call=(action,payload)=>api.browserImport(action,payload);
     const state=await api.getState();
     const targets=(state.profiles||[]).filter(p=>p.id!=='__incognito__');
@@ -45,31 +18,40 @@
     const error=message=>{if(!closed){notice.textContent=message?.message||message;notice.hidden=!notice.textContent;}};
     const wrap=fn=>async()=>{try{await fn();}catch(e){error(e);} };
     function dropdown(id,title,onChoose) {
-      const row=el('div',undefined,'import-select-row'),name=el('span',title),anchor=el('div',undefined,'import-select-anchor');
-      name.id=id+'-label';
-      const toggle=el('button',undefined,'import-select'),value=el('span',label('Выберите источник','Choose a source'));
-      toggle.type='button';toggle.id=id;toggle.setAttribute('role','combobox');toggle.setAttribute('aria-labelledby',name.id);
-      toggle.setAttribute('aria-haspopup','listbox');toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-controls',id+'-list');
-      const chevron=window.souluSettingsIcons.create('chevron');chevron.setAttribute('aria-hidden','true');toggle.append(value,chevron);
-      const list=el('div',undefined,'import-options');list.id=id+'-list';list.setAttribute('role','listbox');list.setAttribute('aria-labelledby',name.id);list.hidden=true;
-      anchor.append(toggle,list);row.append(name,anchor);
-      let entries=[],selected='',buttons=[];
-      const hide=()=>{list.hidden=true;toggle.setAttribute('aria-expanded','false');};
-      const available=()=>buttons.filter(b=>!b.disabled);
-      function show(last=false){if(toggle.disabled)return;hideMenus();list.hidden=false;toggle.setAttribute('aria-expanded','true');const valid=available();const chosen=buttons.find(b=>b.dataset.value===selected&&!b.disabled);(chosen||valid[last?valid.length-1:0])?.focus();}
-      toggle.onclick=()=>list.hidden?show():hide();
-      toggle.onkeydown=e=>{if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();show(e.key==='ArrowUp');}};
-      list.onkeydown=e=>{const valid=available(),index=valid.indexOf(document.activeElement);if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();valid[e.key==='Home'?0:e.key==='End'?valid.length-1:(index+(e.key==='ArrowDown'?1:-1)+valid.length)%valid.length]?.focus();}
-        if(e.key==='Escape'){e.preventDefault();e.stopPropagation();hide();toggle.focus();}if(e.key==='Tab')hide();};
-      return {row,toggle,list,hide,get value(){return selected;},
-        setValue(id,text){selected=id;value.textContent=text||entries.find(e=>e.id===id)?.text||label('Выберите источник','Choose a source');for(const b of buttons)b.setAttribute('aria-selected',String(b.dataset.value===id));},
-        setOptions(items){entries=items;list.replaceChildren();buttons=items.map((entry,index)=>{const b=el('button',entry.text,'import-option'+(entry.separator?' import-option-divider':''));b.type='button';b.id=id+'-option-'+index;b.setAttribute('role','option');b.dataset.value=entry.id;b.setAttribute('aria-selected',String(entry.id===selected));b.disabled=!!entry.disabled;
-          b.onclick=wrap(async()=>{hide();toggle.focus();await onChoose(entry);});list.append(b);return b;});},
-        disable(disabled){toggle.disabled=disabled;if(disabled)hide();}
+      const row=el('label',undefined,'chromium-import-selector');
+      const caption=el('span',title);
+      const toggle=el('select',undefined,'md-select');
+      toggle.id=id;
+      toggle.setAttribute('aria-label',title);
+      row.append(caption,toggle);
+      let selected='',entries=[];
+      toggle.onchange=wrap(async()=>{
+        const entry=entries.find(item=>item.id===toggle.value);
+        toggle.value=selected;
+        if(entry)await onChoose(entry);
+      });
+      return {row,toggle,get value(){return selected;},
+        setValue(value,text){
+          selected=value;
+          if(!toggle.options.length)toggle.add(new Option());
+          if(!value)toggle.options[0].textContent=text;
+          toggle.value=value;
+        },
+        setOptions(items){
+          entries=items;
+          const placeholder=new Option(label('Выберите источник','Choose a source'),'');
+          placeholder.disabled=true;
+          toggle.replaceChildren(placeholder,...items.map(item=>new Option(item.text,item.id)));
+          toggle.value=selected;
+        },
+        disable(disabled){toggle.disabled=disabled;}
       };
     }
-    function hideMenus(){from?.hide();to?.hide();}
-    function targetChoices(){to.setOptions([...targets.map(p=>({id:p.id,text:p.name+(p.id===activeTarget?label(' · текущий',' · current'):'' )})),{id:'__new__',text:label('+ Новый профиль Soulu','+ New Soulu profile'),separator:true}]);}
+    function targetChoices(){
+      const choices=targets.map(p=>({id:p.id,text:p.name+(p.id===activeTarget?label(' · текущий',' · current'):'')}));
+      if(!currentProfileOnly)choices.push({id:'__new__',text:label('+ Новый профиль Sonect','+ New Sonect profile'),separator:true});
+      to.setOptions(choices);
+    }
     function sourceChoices(){from.setOptions([...sourceOptions,...extraSources,{id:'__html__',text:label('HTML-файл с закладками…','Bookmarks HTML file…'),separator:true},{id:'__tabs_html__',text:label('HTML-файл с вкладками…','Open tabs HTML file…')},{id:'__csv__',text:label('CSV-файл с паролями…','Passwords CSV file…')},{id:'__portable__',text:label('Другая папка профиля…','Other profile folder…')},{id:'__refresh__',text:label('Обновить список браузеров','Refresh browser list')}]);}
     function lock() {
       const busy=phase!=='form';
@@ -127,12 +109,10 @@
         if(portable){const profiles=(selected.profiles?.length?selected.profiles:[selected]).map(p=>({...p,text:label('Папка профиля · ','Profile folder · ')+p.name}));extraSources.push(...profiles);sourceChoices();return inspect(profiles[0]);}
         if(selected.kind!==kind)throw Error(label('Формат файла не соответствует выбранному источнику.','The file does not match the selected source format.'));
         const chosen={id:selected.id,kind,name:selected.name,text:label(kind!=='passwords'?'HTML · ':'CSV · ',kind!=='passwords'?'HTML · ':'CSV · ')+selected.name};
-        if(kind!=='passwords')chosen.nodes=parseHtml(selected.text);
         extraSources.push(chosen);sourceChoices();selectFile(chosen);
       }catch(e){if(closed||token!==serial)return;pending=false;error(e);lock();}
     }
     function selectFile(chosen){++serial;source=chosen;pending=false;from.setValue(chosen.id,chosen.text);caps={[chosen.kind]:{status:'available'}};
-      if(chosen.nodes){let count=0;const walk=nodes=>{for(const n of nodes)n.type==='folder'?walk(n.children):++count;};walk(chosen.nodes);caps[chosen.kind].count=count;}
       notice.hidden=true;execution.hidden=true;drawCategories();
     }
     async function discover() {
@@ -146,17 +126,17 @@
     }
     async function requestCancel(){if(phase==='running'){cancelRequested=true;lock();execution.textContent=label('Отменяем… Уже перенесённые записи сохранятся.','Cancelling… Entries already imported will remain.');try{await call('cancel');}catch(e){cancelRequested=false;lock();error(e);}}else if(phase!=='creating')modal.close();}
     async function execute() {
-      if(run.disabled)return;hideMenus();notice.hidden=true;
+      if(run.disabled)return;notice.hidden=true;
       const selected=source,chosen=Object.fromEntries([...checks].map(([key,c])=>[key,c.checked&&!c.disabled]));
       const approved=consent.checked;let destination=to.value;
       if(destination==='__new__'){
-        phase='creating';box.dataset.importState=phase;execution.hidden=false;execution.textContent=label('Создаём профиль Soulu…','Creating a Soulu profile…');lock();
+        phase='creating';box.dataset.importState=phase;execution.hidden=false;execution.textContent=label('Создаём профиль Sonect…','Creating a Sonect profile…');lock();
         try{await ui.flush();const profile=await call('createProfile',{name:newName.value.trim()});if(!profile?.id)throw Error(label('Не удалось создать профиль.','Could not create a profile.'));
           if(closed)return;targets.push(profile);targetChoices();to.setValue(profile.id);destination=profile.id;createField.hidden=true;
         }catch(e){if(closed)return;phase='form';box.dataset.importState=phase;execution.hidden=true;error(e);lock();return;}
       }
       phase='running';box.dataset.importState=phase;box.setAttribute('aria-busy','true');execution.hidden=false;execution.textContent=label('Импортируем выбранные данные…','Importing selected data…');lock();
-      const payload={source:selected.id,target:destination,...chosen,consent:approved};if(selected.nodes)payload.nodes=selected.nodes;
+      const payload={source:selected.id,target:destination,...chosen,consent:approved};
       let pollPending=false;
       timer=setInterval(async()=>{if(pollPending)return;pollPending=true;try{const p=await call('progress');if(!closed&&phase==='running'&&!cancelRequested)execution.textContent=label(`Обработано записей: ${p.processed.toLocaleString()}`,`Entries processed: ${p.processed.toLocaleString()}`);}catch{}finally{pollPending=false;}},500);
       let result;try{result=await call('run',payload);}catch(e){result={status:'error',message:e.message};}finally{clearInterval(timer);box.removeAttribute('aria-busy');}
@@ -165,11 +145,12 @@
     function importMessage(message){
       if(/close .*retry|source .*busy|store is locked/i.test(message))return label('Закройте исходный браузер полностью, включая фоновые процессы, затем обновите список и повторите импорт. Закладки можно перенести отдельно.','Fully close the source browser, including background processes, then refresh and retry. Bookmarks can be imported separately.');
       if(/Protected or unsupported records/i.test(message))return label('Защищённые пароли не перенесены. Используйте штатный CSV-экспорт паролей исходного браузера.','Protected passwords were not imported. Use the source browser’s built-in password CSV export.');
+      if(message.startsWith('Skipped CSV rows'))return label('Пропущены строки CSV с неподдерживаемыми адресами, неверными столбцами, пустыми или слишком длинными паролями либо слишком длинными именами пользователя.',message);
       return message;
     }
     function finish(result) {
       phase='result';box.dataset.importState=phase;cancelRequested=false;lock();
-      form.querySelector('.import-categories-section').hidden=true;consentBox.hidden=true;createField.hidden=true;execution.hidden=true;
+      form.hidden=true;consentBox.hidden=true;createField.hidden=true;execution.hidden=true;
       const title=result.status==='ok'?label('Импорт завершён','Import complete'):result.status==='cancelled'?label('Импорт отменён','Import cancelled'):result.status==='partial'?label('Импорт завершён частично','Import partially completed'):label('Импорт завершён с ошибками','Import completed with errors');
       summary.replaceChildren(el('p',title,'import-result-title'));summary.hidden=false;
       const totals={imported:0,skipped:0,failed:0},reports=Object.entries(result.categories||{});
@@ -188,10 +169,11 @@
       if(result.status==='cancelled')summary.append(el('p',label('Уже перенесённые данные сохранены.','Entries already imported remain saved.'),'note'));
       cancel.hidden=true;run.hidden=true;done.hidden=false;done.focus();
     }
-    dialog(label('Импорт из другого браузера','Import from another browser'),host=>{
+    dialog(label('Импорт закладок и настроек','Import bookmarks and settings'),host=>{
       box=host;box.classList.add('browser-import');modal.classList.add('browser-import-dialog');box.dataset.importState='form';
       form=el('div',undefined,'import-form');from=dropdown('importFrom',label('Из','From'),chooseSource);to=dropdown('importTo',label('В','To'),async entry=>{to.setValue(entry.id);createField.hidden=entry.id!=='__new__';lock();if(entry.id==='__new__')newName.focus();});
-      form.append(from.row,to.row);
+      form.append(from.row);
+      if(!currentProfileOnly)form.append(to.row);
       createField=el('label',undefined,'import-new-profile');createField.hidden=true;newName=el('input');newName.type='text';newName.maxLength=80;newName.placeholder=label('Название нового профиля','New profile name');newName.setAttribute('aria-label',label('Название нового профиля','New profile name'));newName.oninput=lock;createField.append(newName,el('small',label('Будет создан при запуске импорта','Created when you start the import')));form.append(createField);
       const section=el('section',undefined,'import-categories-section');section.append(el('p',label('Что импортировать','What to import'),'import-section-label'));categoryList=el('div');section.append(categoryList);form.append(section);
       consentBox=el('div',undefined,'import-csv-consent');consentBox.hidden=true;consentBox.append(el('p',label('Пароли сохраняются с защитой Windows. Для защищённых записей потребуется CSV-экспорт из браузера; CSV содержит открытый текст.','CSV contains unencrypted passwords. Existing credentials are preserved; the file is not deleted.'),'note'));
@@ -201,11 +183,16 @@
       targetChoices();to.setValue(targets.some(p=>p.id===activeTarget)?activeTarget:targets[0]?.id||'');
       drawCategories();
     });
-    const outside=e=>{if(!e.target.closest('.import-select-anchor'))hideMenus();};
+
     const escape=e=>{if(phase==='running'||phase==='creating'){e.preventDefault();if(phase==='running')requestCancel().catch(error);}};
-    closeButton.onclick=wrap(requestCancel);modal.addEventListener('pointerdown',outside);modal.addEventListener('cancel',escape);
-    const cleanup=()=>{closed=true;++serial;clearInterval(timer);if(phase==='running')call('cancel').catch(()=>{});box.classList.remove('browser-import');modal.classList.remove('browser-import-dialog');closeButton.onclick=previousClose;modal.removeEventListener('pointerdown',outside);modal.removeEventListener('cancel',escape);modal.removeEventListener('close',cleanup);};modal.addEventListener('close',cleanup);
-    await discover();if(!closed)from.toggle.focus();
+    closeButton.onclick=wrap(requestCancel);modal.addEventListener('cancel',escape);
+    const cleanup=()=>{closed=true;++serial;clearInterval(timer);if(phase==='running')call('cancel').catch(()=>{});box.classList.remove('browser-import');modal.classList.remove('browser-import-dialog');closeButton.onclick=previousClose;modal.removeEventListener('cancel',escape);modal.removeEventListener('close',cleanup);};modal.addEventListener('close',cleanup);
+    await discover();
+    if(!closed) {
+      const choice=sourceOptions.find(p=>p.id===sourceHint)||sourceOptions.find(p=>!p.needsFolder);
+      if(choice)await inspect(choice);
+    }
+    if(!closed)from.toggle.focus();
   }
-  window.souluBrowserImport={open,parseHtml};
+  window.sonectBrowserImport={open};
 })();

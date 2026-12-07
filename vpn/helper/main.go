@@ -4,12 +4,12 @@ type object map[string]any
 func str(v object,k string)string{s,_:=v[k].(string);return s}
 func boolean(v object,k string)bool{b,_:=v[k].(bool);return b}
 func number(v object,k string)int{n,_:=v[k].(float64);return int(n)}
-const proxyPort=17890
+const proxyPort=17891
 var running *exec.Cmd
 var finished chan struct{}
 var activeID,configFile string
 var profiles=map[string]string{}
-func rootDir()string{return filepath.Join(os.Getenv("LOCALAPPDATA"),"Soulu","VPN")}
+func rootDir()string{return filepath.Join(os.Getenv("LOCALAPPDATA"),"SonectChromium","VPN")}
 var packageBase string
 func packageDir()string{if packageBase!=""{return packageBase};exe,_:=os.Executable();return filepath.Dir(exe)}
 func readMessage(r io.Reader)(object,error){var n uint32;var v object;if e:=binary.Read(r,binary.LittleEndian,&n);e!=nil{return v,e};if n==0||n>1048576{return v,errors.New("invalid native message length")};b:=make([]byte,n);if _,e:=io.ReadFull(r,b);e!=nil{return v,e};return v,json.Unmarshal(b,&v)}

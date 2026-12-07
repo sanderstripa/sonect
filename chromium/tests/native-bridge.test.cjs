@@ -81,3 +81,11 @@ test('state subscription can be removed', () => {
   context.souluChromiumState({});
   assert.equal(count, 1);
 });
+test('native snapshots reach the Sonect renderer event bus', () => {
+  const {context} = host();
+  const state = {tabs: [{id: 42}]};
+  const events = [];
+  context.__sonectEmit = (name, value) => events.push([name, value]);
+  context.souluChromiumState(state);
+  assert.deepEqual(events, [['state', state]]);
+});

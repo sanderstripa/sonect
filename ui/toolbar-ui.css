@@ -6,11 +6,11 @@ body[data-layout=compact] { --toolbar-target:var(--geometry-main-target); --capt
   --toolbar-radius: 50%;
   --toolbar-stroke: 1;
   --toolbar-disabled: .32;
-  --caption-target: var(--geometry-caption-width);
+  --caption-target: 32px;
   --caption-hover: color-mix(in srgb, var(--text) 8%, transparent);
   --caption-pressed: color-mix(in srgb, var(--text) 14%, transparent);
-  --caption-danger: color-mix(in srgb, #ef4964 22%, var(--solid));
-  --caption-danger-pressed: color-mix(in srgb, #ef4964 34%, var(--solid));
+  --caption-danger: light-dark(#f6d1d9,#54242f);
+  --caption-danger-pressed: light-dark(#edbcca,#69313d);
 }
 .browser-toolbar :is(.toolbar-button,.compact-control,.tab-action,.address-menu-button,.navigation-toolbar-button) {
   position:relative; display:grid; place-items:center; flex:0 0 var(--toolbar-target);
@@ -36,15 +36,15 @@ body[data-layout=compact] { --toolbar-target:var(--geometry-main-target); --capt
 .classic-toolbar .tabs-zone {padding-block:2px}
 .classic-toolbar :is(.tab-strip,.classic-tab) {height:var(--toolbar-target)}
 .classic-toolbar .classic-tab .tab-action {flex:0 0 var(--toolbar-target)}
-/* A caption keeps its full edge-accessible rectangle. Only the feedback is circular. */
+/* Caption feedback covers the entire hit target. */
 .browser-toolbar :is(.compact-window-button,.window-controls button):not(.navigation-toolbar-button) {
   position:relative;display:grid;place-items:center;flex:0 0 var(--caption-target);
-  width:var(--caption-target);height:var(--caption-height,var(--geometry-classic-caption));padding:0;border:0;border-radius:0;
+  width:var(--caption-target);height:var(--caption-target);padding:0;border:0;border-radius:50%;
   color:var(--text);background:transparent;transform:none;
 }
 .browser-toolbar :is(.compact-window-button,.window-controls button):not(.navigation-toolbar-button)::before {
-  content:"";position:absolute;width:var(--toolbar-target);height:var(--toolbar-target);
-  border-radius:var(--toolbar-radius);background:transparent;pointer-events:none;
+  content:"";position:absolute;inset:0;border-radius:50%;
+  background:transparent;pointer-events:none;
   transition:background var(--motion-micro) ease;
 }
 .browser-toolbar :is(.compact-window-button,.window-controls button):not(.navigation-toolbar-button):hover::before {background:var(--caption-hover)}
@@ -71,8 +71,8 @@ body :is(.sidebar,.side-panel,.vpn-panel,.settings-panel,.bookmarks-menu,.tab-ov
 /* Toolbar action glyphs grow together; the address capsule keeps its density. */
 .browser-toolbar :is(.compact-active-tab,.classic-address-pill){--toolbar-glyph:var(--geometry-address-glyph)}
 /* Close is centered over Home's 44px favorites target, inset 20px. */
-.compact-toolbar-surface{padding-right:calc(var(--geometry-page-right-inset) + (44px - var(--caption-target)) / 2)}
-.classic-navigation-right{padding-right:calc(var(--geometry-page-right-inset) + (44px - var(--caption-target)) / 2)}
+.compact-toolbar-surface{padding-right:14px}
+.classic-navigation-right{padding-right:14px}
 
 /* All address actions share a viewport, footprint, center and stroke. */
 .browser-toolbar .window-close svg{width:20px!important;height:20px!important}
@@ -126,8 +126,8 @@ body[data-native-caption-hover=true] .browser-toolbar :is(#compactWindowMaximize
 /* Keep primary navigation next to the address, and media controls on each tab. */
 .classic-address-wrap{align-items:center}
 .classic-address-wrap>.classic-address-pill{flex:1 1 auto;min-width:0}
-.classic-address-wrap>#newTabButton{position:relative;inset:auto;transform:none;margin-left:5px;flex-shrink:0}
-.compact-tab-flow>#compactNewTabButton{flex-shrink:0;margin:0 2px}
+.classic-address-wrap>:is(#tabOverviewButton,#newTabButton){position:relative;inset:auto;transform:none;margin-left:5px;flex-shrink:0}
+.compact-tab-flow>:is(#compactTabOverviewButton,#compactNewTabButton){flex-shrink:0;margin:0 2px}
 .browser-toolbar .tab-activity{display:flex;align-items:center;gap:2px;flex:none}
 .browser-toolbar .tab-activity:empty{display:none}
 .browser-toolbar .tab-media,.browser-toolbar .tab-capture{display:grid;place-items:center;flex:0 0 24px;width:24px;height:26px;min-width:24px;padding:3px;border:0;border-radius:6px;background:transparent;color:var(--text)}
@@ -142,3 +142,31 @@ body[data-native-caption-hover=true] .browser-toolbar :is(#compactWindowMaximize
 .classic-toolbar .classic-tab.active:has(.tab-activity:not(:empty)){min-width:200px}
 .classic-toolbar .icons-only .classic-tab:not(.active):has(.tab-activity:not(:empty)),.classic-toolbar .classic-tab.pinned:not(.active):has(.tab-activity:not(:empty)){flex:0 0 auto;min-width:max-content;max-width:none;padding-left:6px;padding-right:6px}
 .classic-toolbar .classic-tab .tab-media{visibility:visible}
+
+.compact-toolbar-surface > .compact-window-button + .compact-window-button {
+  /* CEF adds the one-pixel surface gap. 7 + 1 + 32 keeps the Torrent
+     centre-to-centre distance at exactly 40 px. */
+  margin-inline-start: 7px;
+}
+
+.classic-navigation-right > .window-controls {
+  gap: 8px;
+}
+.browser-toolbar .sidebar-button .sidebar-icon-fill {fill:none;stroke:none}
+.browser-toolbar .sidebar-button[aria-expanded=true] .sidebar-icon-fill {fill:currentColor}
+
+.browser-toolbar .tab-reordering {
+  z-index: 2;
+  cursor: grabbing;
+  transition: none;
+}
+
+.browser-toolbar .tab-reorder-peer {
+  transition: translate 140ms cubic-bezier(.2, .7, .3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .browser-toolbar .tab-reorder-peer {
+    transition: none;
+  }
+}

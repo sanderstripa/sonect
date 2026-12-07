@@ -20,3 +20,21 @@ ui/speech/ggml-tiny.bin
 
 /.connect-installer-source/
 /.tmp/
+
+# Native Chromium build outputs, speech runtime binaries and Python caches (Phase A, Oki).
+*.pyc
+ui/speech/*.dll
+ui/speech/*.bin
+ui/speech/*.onnx
+chromium/speech/build/
+chromium/speech/out/
+out/
+dist/
+*.pdb
+*.obj
+*.ilk
+*.dmp
+.env
+*.pfx
+*.pem
+*.key

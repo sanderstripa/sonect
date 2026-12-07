@@ -34,6 +34,11 @@ def plan(source):
     originals = {}
     for name, sha in expected.items():
         data = (source / name).read_bytes()
+        # Git for Windows can materialize pristine text files with CRLF.
+        # Accept the converted bytes only if they match the pinned digest.
+        normalized = data.replace(b"\r\n", b"\n")
+        if digest(data) != sha and digest(normalized) == sha:
+            data = normalized
         if digest(data) != sha:
             if name not in previous:
                 raise ValueError(f"Upstream file differs from lock: {name}")
@@ -41,10 +46,13 @@ def plan(source):
             data = subprocess.check_output(["git", "show", f"{revision}:{name}"], cwd=source)
             if digest(data) != sha:
                 raise ValueError(f"Pristine git source differs from lock: {name}")
-        originals[name] = data.decode()
+        if not name.endswith((".ico", ".png")):
+            originals[name] = data.decode()
     writes = {}
     assets = {p.relative_to(ROOT / "ui").as_posix(): p.read_bytes()
               for p in sorted((ROOT / "ui").rglob("*")) if p.is_file()}
+    if "third_party/bergamot-runtime.js" not in assets:
+        raise ValueError("Build the pinned Bergamot runtime before preparing Chromium sources")
     for p in (HERE / "ui").iterdir():
         if p.is_file():
             assets[p.name] = p.read_bytes()
@@ -53,10 +61,266 @@ def plan(source):
         '  <script src="native-bridge.js"></script>\n'
         '  <link rel="stylesheet" href="host.css">')
     index = replace_once(index, '</body>',
-        '  <script type="module" src="content-host.js"></script>\n</body>')
+        '  <script type="module" src="content-host.js"></script>\n'
+        '  <script type="module" src="settings-surface.js"></script>\n'
+        '  <script type="module" src="onboarding-surface.js"></script>\n</body>')
     index = replace_once(index, "script-src 'self' 'wasm-unsafe-eval'",
         "script-src 'self' chrome://resources 'wasm-unsafe-eval'")
     assets["index.html"] = index.encode()
+    settings = assets["settings.js"].decode()
+    settings = replace_once(settings, "{id:'updates',ru:'Обновления',en:'Updates'",
+        "{id:'updates',ru:'О Sonect',en:'About Sonect'")
+    settings = replace_once(settings, "Версии Sonect, CEF и Chromium.", "Версии Sonect и Chromium.")
+    settings = replace_once(settings, "Sonect, CEF, and Chromium versions.", "Sonect and Chromium versions.")
+    settings = replace_once(settings, "tags:'cef chromium версия version'", "tags:'chromium версия version'")
+    settings = replace_once(settings, ",['CEF',state.update?.cef]", "")
+    settings = replace_once(settings, "const host=el('div',undefined,'extensions-surface');host.id='extensionsSurface';n.append(host);",
+        "const host=el('div',undefined,'extensions-surface');host.id='extensionsSurface';host.hidden=true;n.append(host);")
+    settings = replace_once(settings, 'Режим разработчика» ниже', 'Режим разработчика» на странице установленных расширений')
+    settings = replace_once(settings, 'enable Developer mode below', 'enable Developer mode on the installed extensions page')
+    settings = replace_once(settings, '  function placeExtensions(page){',
+        "  function placeExtensions(page){if(page)return invoke('extensions',{page}).catch(report);")
+    settings = replace_once(settings,
+        "editDomain(u.hostname.toLowerCase().replace(/\\.$/,''),blocking)",
+        "editDomain(blocking?u.hostname.toLowerCase().replace(/\\.$/,''):u.origin,blocking)")
+    assets["settings.js"] = settings.encode()
+    settings_html = replace_once(assets["settings.html"].decode(),
+        '<script src="cef-bridge.js"></script>',
+        '<script src="settings-host.js"></script><script src="cef-bridge.js"></script>')
+    assets["settings.html"] = settings_html.encode()
+    settings_data = assets["settings-data.js"].decode()
+    settings_data = replace_once(settings_data,
+        'async function importData(){await window.sonectBrowserImport.open();}',
+        "async function importData(){await ui.flush();await window.sonectBrowserImport.open();}")
+    import_ui = assets["browser-import.js"].decode()
+    import_ui = replace_once(import_ui,
+        "`Обработано записей: ${p.processed.toLocaleString()}`",
+        "`Обработано категорий: ${p.completedCategories.toLocaleString()}`")
+    import_ui = replace_once(import_ui,
+        "`Entries processed: ${p.processed.toLocaleString()}`",
+        "`Categories processed: ${p.completedCategories.toLocaleString()}`")
+    import_ui = replace_once(import_ui, "extraSources.push(chosen);",
+        "extraSources=extraSources.filter(entry=>entry.kind!==kind);extraSources.push(chosen);")
+    import_ui = replace_once(import_ui, "extraSources.push(...profiles);",
+        "extraSources=extraSources.filter(entry=>!profiles.some(profile=>profile.id===entry.id));"
+        "extraSources.push(...profiles);")
+    start = import_ui.index("      const totals={imported:0,skipped:0,failed:0}")
+    end = import_ui.index("      if(result.message)error", start)
+    import_ui = import_ui[:start] + '''      for(const [key,report] of Object.entries(result.categories||{})){
+        const status=report.status==='ok'?label('Обработано','Processed'):
+          report.status==='cancelled'?label('Отменено','Cancelled'):
+          label('Не завершено','Incomplete');
+        const detail=Number.isInteger(report.imported)
+          ?label(`${report.imported} принято, ${report.skipped||0} пропущено, ${report.failed||0} ошибок`,
+                 `${report.imported} accepted, ${report.skipped||0} skipped, ${report.failed||0} errors`)
+          :status;
+        summary.append(el('p',label(...(categoryNames[key]||[key,key]))+' · '+detail,'import-result-line'));
+      }
+''' + import_ui[end:]
+    assets["browser-import.js"] = import_ui.encode()
+    settings_data = replace_once(settings_data, '  async function passwords(){',
+        '''  async function refreshPasswords(ready){
+    for(let attempt=0;attempt<30;attempt++){
+      const entries=await api.getPasswords();
+      if(ready(entries))return entries;
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    throw Error(t('Список паролей ещё обновляется. Откройте менеджер заново.',
+      'The password list is still updating. Reopen the manager.'));
+  }
+  async function passwords(){await ui.flush();''')
+    settings_data = replace_once(settings_data,
+        'rows=await api.removePassword(item.id);draw();',
+        'await api.removePassword(item.id);'
+        'rows=await refreshPasswords(list=>!list.some(row=>row.id===item.id));draw();')
+    settings_data = replace_once(settings_data,
+        '''if(rows.some(p=>p.origin===site.origin&&p.username===username.n.value)&&!confirm(t('Обновить пароль существующей записи?','Update the existing password?')))return;rows=await api.addPassword({origin:site.origin,username:username.n.value,password:secret.n.value});secret.n.value='';draw();''',
+        '''const login=username.n.value,existing=rows.find(p=>p.origin===site.origin&&p.username===login);
+      if(existing&&!confirm(t('Обновить пароль существующей записи?','Update the existing password?')))return;
+      try{await api.addPassword({origin:site.origin,username:login,password:secret.n.value,expectedId:existing?.id});}
+      finally{secret.n.value='';}
+      rows=await refreshPasswords(list=>list.some(row=>row.origin===site.origin&&row.username===login));draw();''')
+    settings_data = replace_once(settings_data,
+        "value.value=await api.revealPassword(item.id);value.type='text';",
+        "const text=await api.revealPassword(item.id);"
+        "if(!value.isConnected||!document.getElementById('actionDialog').open)return;"
+        "value.value=text;value.type='text';")
+    assets["settings-data.js"] = settings_data.encode()
+    assets["onboarding.html"] = replace_once(assets["onboarding.html"].decode(),
+        '<script defer src="onboarding.js"></script>',
+        '<script defer src="onboarding-host.js"></script><script defer src="onboarding.js"></script>').encode()
+    onboarding = replace_once(assets["onboarding.js"].decode(),
+        "let flow={},sources=[],busy=false",
+        "let flow={},sources=[],sourceCatalog=null,busy=false")
+    onboarding = replace_once(onboarding,
+        "flow=state.flow;sources=state.sources;activeProfileId=state.activeProfileId;",
+        "flow=state.flow;activeProfileId=state.activeProfileId;"
+        "sourceCatalog=await request('browser.import.catalog');"
+        "sources=sourceCatalog.flatMap(browser=>browser.profiles.map(profile=>({...profile,browser:browser.browser})));")
+    onboarding = replace_once(onboarding,
+        "browserImport:(action,payload)=>request('browser.import.'+action,payload)",
+        """browserImport:(action,payload)=>{
+          if(action==='catalog'&&sourceCatalog){
+            const catalog=sourceCatalog;
+            sourceCatalog=null;
+            return Promise.resolve(catalog);
+          }
+          return request('browser.import.'+action,payload);
+        }""")
+    assets["onboarding.js"] = onboarding.encode()
+    history = replace_once(assets["history.html"].decode(), "script-src 'self';",
+                           "script-src 'self' chrome://resources;")
+    history = replace_once(history, '<script src="history.js"></script>',
+                           '<script type="module" src="history-native.js"></script>')
+    assets["history.html"] = history.encode()
+    assets["history.js"] = replace_once(assets["history.js"].decode(), "window.cefQuery(",
+                                        "window.sonectHistoryRequest(").encode()
+    history_script = replace_once(assets["history.js"].decode(),
+        "Sonect пока не сохраняет автозаполнение форм. Сохранённые пароли не удаляются.",
+        "Сохранённые пароли и данные автозаполнения не удаляются.")
+    assets["history.js"] = replace_once(history_script,
+        "Sonect does not yet store form autofill data. Saved passwords are preserved.",
+        "Saved passwords and autofill data are preserved.").encode()
+    home = replace_once(assets["home.html"].decode(), "script-src 'self';",
+                        "script-src 'self' chrome://resources;")
+    home = replace_once(home, '<script defer src="home-i18n.js"></script>'
+                             '<script defer src="home.js"></script>',
+                             '<script type="module" src="home-native.js"></script>')
+    home = re.sub(r'(src|href)="([A-Za-z0-9][A-Za-z0-9_./-]*)"', r'\1="/soulu/\2"', home)
+    assets["home.html"] = home.encode()
+    home_script = replace_once(assets["home.js"].decode(), "window.cefQuery(",
+                               "window.sonectHomeRequest(")
+    home_script = replace_once(home_script, "const source='providers/", "const source='/soulu/providers/")
+    assets["home.js"] = home_script.encode()
+    bridge = assets["cef-bridge.js"].decode()
+    start = bridge.index("    changeBookmark: async data => {")
+    end = bridge.index("    toggleSidebar:", start)
+    bridge = bridge[:start] + (
+        '    changeBookmark: data => invoke("browser.bookmarks.change", data),\n'
+    ) + bridge[end:]
+    bridge = replace_once(bridge,
+        'setRightPanel: width => invoke("browser.setRightPanel", width),',
+        'setRightPanel: () => Promise.resolve(), // Webium follows panel geometry in host.css.')
+    bridge = replace_once(bridge.replace("\r\n", "\n"),
+        '        await invoke("browser.shell.motion",300);\n'
+        '        if(epoch!==overviewEpoch)return;\n', '')
+    bridge = replace_once(bridge, 'setBookmarksAuto: value => invoke("browser.bookmarks.auto", value),',
+        'setBookmarksAuto: value => invoke("browser.bookmarks.auto", value),\n'
+        '    prewarmOverviewThumbnails: () => invoke("browser.overview.prewarm"),')
+    bridge = replace_once(bridge, '      return invoke("browser.popover", popovers.size > 0);',
+                          '      return Promise.resolve();')
+    bridge = replace_once(bridge,
+        'openSettingsWindow: section => invoke("browser.settings.openWindow",section||null),',
+        'openSettingsWindow: section => {\n'
+        '      const open = window.sonectOpenSettingsSurface ?? window.parent.sonectOpenSettingsSurface;\n'
+        '      return open ? Promise.resolve(open(section)) : invoke("browser.settings.openWindow",section||null);\n'
+        '    },')
+    bridge = replace_once(bridge,
+        '    translationCache: (operation,sha256) => invoke("browser.translate.cache."+operation,{sha256}),\n', '')
+    bridge = replace_once(bridge, '    getBookmarks: () => invoke("browser.bookmarks.get"),',
+        '    getBookmarks: () => invoke("browser.bookmarks.get"),\n'
+        '    importBookmarks: (rows, profile) => invoke("browser.bookmarks.import", {rows, profile}),')
+    bridge = replace_once(bridge, '    toolbarMenu: () => invoke("window.toolbarMenu"),',
+        '''    toolbarMenu: async (x,y) => {
+      const shell = window.browserShell;
+      const settings = await shell.getSettings();
+      const en = settings.language === "en";
+      const command = await shell.showMenu([
+        {command:1,label:en?"Settings":"Настройки"},
+        {command:2,label:en?"Downloads":"Загрузки"},
+        {command:5,label:en?"History":"История",accelerator:"Ctrl+H"},
+        {command:6,label:en?"Clear browsing data…":"Очистить данные браузера…",accelerator:"Ctrl+Shift+Delete"},
+        {type:"separator"},
+        {command:3,label:en?"New tab":"Новая вкладка"},
+        {command:4,label:en?"New incognito tab":"Новая вкладка инкогнито"},
+      ],x,y);
+      if(command===1)return shell.openSettingsWindow();
+      if(command===2)return emit("openDownloads");
+      if(command===3)return shell.newTab();
+      if(command===4)return shell.newIncognito();
+      if(command===5||command===6)return shell.openHistory(command===6);
+    },''')
+    bridge = replace_once(bridge,
+        '    updateTabDropLayout: layout => invoke("browser.tabDrag.layout",layout),\n'
+        '    startWindowTabDrag: (id,layout) => invoke("browser.tabDrag.begin",{id,layout}),\n'
+        '    onTabDragMoved: callback => subscribe("tabDragMoved",callback),',
+        '    detachTab: id => invoke("browser.detachTab", id),')
+    assets["cef-bridge.js"] = bridge.encode()
+    renderer = replace_once(assets["renderer.js"].decode(),
+        'window.browserShell.toolbarMenu();',
+        'window.browserShell.toolbarMenu(event.clientX,event.clientY);')
+    renderer = replace_once(renderer,
+        '      if(Math.abs(dx)<5||Math.abs(dx)<Math.abs(dy))return;',
+        '      if(Math.max(Math.abs(dx),Math.abs(dy))<5)return;')
+    renderer = replace_once(renderer,
+        "  strip.addEventListener('pointerup',()=>{",
+        "  strip.addEventListener('pointerup',event=>{")
+    renderer = replace_once(renderer,
+        '    if(active&&target!==index)window.browserShell.reorderTab',
+        '''    if(active&&(event.clientX<0||event.clientY<0||
+                event.clientX>=window.innerWidth||event.clientY>=window.innerHeight)){
+      window.browserShell.detachTab(tabId(node)).catch(console.error);
+      return;
+    }
+    if(active&&target!==index)window.browserShell.reorderTab''')
+    assets["renderer.js"] = renderer.encode()
+    assets["translation-service.js"] = replace_once(assets["translation-service.js"].decode(),
+        "bytes=response instanceof ArrayBuffer?response:response.buffer;",
+        "bytes=Uint8Array.fromBase64(response).buffer;").encode()
+    assets["reader-safe.js"] = replace_once(assets["reader-safe.js"].decode(),
+        'template.innerHTML = String(html).slice(0, 1000000);',
+        'template.setHTML(String(html).slice(0, 1000000), {sanitizer: {}});').encode()
+    site_reader = assets["site-reader.js"].decode().replace("\r\n", "\n")
+    site_reader = replace_once(site_reader, '        const blocking = site.rules.blocking,',
+        '        if (site.rules.blocking) {\n        const blocking = site.rules.blocking,')
+    site_reader = replace_once(site_reader,
+        '      }\n    }\n    if (focusedLabel)', '        }\n      }\n    }\n    if (focusedLabel)')
+    assets["site-reader.js"] = site_reader.encode()
+    renderer = replace_once(assets["renderer.js"].decode(),
+        'data-url="${esc(x.url)}">${fav(x)}<span>',
+        'data-url="${esc(x.url)}"${x.source==="tab"?` data-tab-id="${Number(x.tabId)}"`:""}>${fav(x)}<span>')
+    renderer = replace_once(renderer, 'window.browserShell.navigate(b.dataset.url);hideSuggestions(box);',
+        'if(b.dataset.tabId)window.browserShell.switchTab(Number(b.dataset.tabId));'
+        'else window.browserShell.navigate(b.dataset.url);hideSuggestions(box);')
+    renderer, home_checks = re.subn(r"(?:state\.page\?\.url|x\.url)==='soulu://home'",
+        lambda match: "state.page?.sonectHome" if match.group().startswith("state") else "x.sonectHome",
+        renderer)
+    if home_checks != 7:
+        raise ValueError("Unexpected Home address tests in renderer.js")
+    assets["renderer.js"] = renderer.encode()
+    navigation = assets["navigation.js"].decode().replace("\r\n", "\n")
+    navigation = replace_once(navigation, "const doc=new DOMParser().parseFromString(text,'text/html');",
+        "const template=document.createElement('template');template.setHTML(text,{sanitizer:{}});const doc=template.content;")
+    navigation = replace_once(navigation, "const next=rows.map(r=>({...r}));let id=nextId(),added=0;",
+        "const next=rows.map(r=>({...r})),existingCount=next.length;let id=nextId(),added=0;")
+    navigation = replace_once(navigation, "await persist(next);alert('Импорт завершён');",
+        "rows=await api.importBookmarks(next.slice(existingCount),bookmarkProfile());render();alert('Импорт завершён');")
+    for before, after in (
+        ("if(gecko){sort='manual';await change({kind:'move',id,parentId:folder});return;}\n"
+         "    await persist(rows.map(r=>r.id===id?{...r,parentId:folder,order:rows.length}:r));",
+         "sort='manual';await change({kind:'move',id,parentId:folder});"),
+        ("if(gecko){\n      if(descendants(id)", "if(descendants(id)"),
+        ("return gecko?change({kind:'remove',id:row.id}):persist(rows.filter(r=>!ids.has(r.id)));",
+         "return change({kind:'remove',id:row.id});"),
+        ("if(gecko){\n          if(Number(select.value)", "{\n          if(Number(select.value)"),
+        ("}else await persist(mark?rows.map(r=>r.id===mark.id?next:r):[...rows,next],profile);", "}"),
+    ):
+        navigation = replace_once(navigation, before, after)
+    start = navigation.index("      return;\n    }const moving=rows.find")
+    end = navigation.index("\n  async function context(", start)
+    navigation = navigation[:start] + "  }" + navigation[end:]
+    assets["navigation.js"] = navigation.encode()
+    # These pinned templates use semicolon-delimited assignments. Use Blink's
+    # safe HTML setter in the privileged shell, retaining markup and attributes
+    # that its sanitizer permits. Do not install a permissive Trusted Types policy.
+    for name, count in {"renderer.js": 10, "navigation.js": 6, "home.js": 1,
+                        "settings-icons.js": 1, "translation-ui.js": 1}.items():
+        script, replaced = re.subn(
+            r"([\w$]+)\.innerHTML\s*=\s*([^;]+);",
+            r"\1.setHTML(\2, {sanitizer: {}});", assets[name].decode())
+        if replaced != count or re.search(r"\.innerHTML\s*=", script):
+            raise ValueError(f"Unexpected HTML assignments in {name}")
+        assets[name] = script.encode()
     resource_dir = "chrome/browser/resources/webui_browser/"
     for name, data in assets.items():
         if not re.fullmatch(r"[A-Za-z0-9_./-]+", name):
@@ -66,19 +330,109 @@ def plan(source):
             raise ValueError(f"Refusing to replace untracked resource: {destination}")
         writes[destination] = data
     name = resource_dir + "BUILD.gn"
-    text = replace_once(originals[name], '  static_files = [ "webui_browser.html" ]',
-        '  static_files = [\n    "webui_browser.html",\n' +
-        ''.join(f'    "soulu/{path}",\n' for path in sorted(assets)) + '  ]')
+    text = replace_once(originals[name], 'import("//ui/webui/resources/tools/build_webui.gni")',
+        'import("//ui/webui/resources/tools/build_webui.gni")\n'
+        'import("//ui/webui/resources/tools/generate_grd.gni")')
+    text = replace_once(text, 'build_webui("build") {',
+        'generate_grd("sonect_resources") {\n'
+        '  grd_prefix = "webui_browser"\n'
+        '  out_grd = "$target_gen_dir/sonect_resources.grdp"\n'
+        '  input_files_base_dir = rebase_path(".", "//")\n'
+        '  input_files = [\n' +
+        ''.join(f'    "soulu/{path}",\n' for path in sorted(assets)) +
+        '  ]\n}\n\n'
+        'build_webui("build") {\n'
+        '  extra_grdp_deps = [ ":sonect_resources" ]\n'
+        '  extra_grdp_files = [ "$target_gen_dir/sonect_resources.grdp" ]')
     writes[name] = text.encode()
+    # The Soulu shell adds ~200 files to the webui_browser resources .grd;
+    # upstream allocates only 80 include IDs for it (GRIT IdRangeOverflow).
+    name = "tools/gritsettings/resource_ids.spec"
+    writes[name] = replace_once(originals[name],
+        '  "<(SHARED_INTERMEDIATE_DIR)/chrome/browser/resources/webui_browser/resources.grd": {\n'
+        '    "META": {"sizes": {"includes": [80]}},',
+        '  "<(SHARED_INTERMEDIATE_DIR)/chrome/browser/resources/webui_browser/resources.grd": {\n'
+        '    "META": {"sizes": {"includes": [400]}},').encode()
     native_dir = "chrome/browser/ui/webui_browser/"
-    for path in (HERE / "native").glob("soulu_message_handler.*"):
-        writes[native_dir + path.name] = path.read_bytes()
+    history_dir = "chrome/browser/ui/webui/history/"
+    home_dir = "chrome/browser/ui/webui/new_tab_page/"
+    for path in (HERE / "native").iterdir():
+        if path.suffix not in (".cc", ".h"):
+            continue
+        directory = native_dir
+        if path.name.startswith("sonect_adblock_"):
+            directory = "chrome/browser/net/"
+        if path.name.startswith("sonect_history_"):
+            directory = history_dir
+        if path.name.startswith("sonect_home_"):
+            directory = home_dir
+        writes[directory + path.name] = path.read_bytes()
+    version = (HERE / "VERSION").read_text().strip()
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        raise ValueError(f"Invalid Sonect version: {version!r}")
+    writes[native_dir + "sonect_version.h"] = (
+        '#ifndef CHROME_BROWSER_UI_WEBUI_BROWSER_SONECT_VERSION_H_\n'
+        '#define CHROME_BROWSER_UI_WEBUI_BROWSER_SONECT_VERSION_H_\n\n'
+        f'inline constexpr char kSonectVersion[] = "{version}";\n\n'
+        '#endif  // CHROME_BROWSER_UI_WEBUI_BROWSER_SONECT_VERSION_H_\n'
+    ).encode()
     name = native_dir + "BUILD.gn"
     text = replace_once(originals[name], 'source_set("impl") {\n  sources = [',
-        'source_set("impl") {\n  sources = [\n    "soulu_message_handler.cc",\n    "soulu_message_handler.h",')
+        'source_set("impl") {\n  sources = [\n    "sonect_permission_prompt.cc",\n    "sonect_permission_prompt.h",\n'
+        '    "sonect_version.h",\n    "soulu_message_handler.cc",\n    "soulu_message_handler.h",')
+    text = replace_once(text, '  if (is_mac) {\n    sources += [ "webui_browser_window_mac.mm" ]\n  }',
+        '  if (is_win) {\n'
+        '    sources += [\n'
+        '      "sonect_menu_win.cc",\n      "sonect_menu_win.h",\n'
+        '      "sonect_video_network.cc",\n      "sonect_video_network.h",\n'
+        '      "sonect_vpn_controls_win.cc",\n      "sonect_vpn_controls_win.h",\n'
+        '      "sonect_vpn_host_win.cc",\n      "sonect_vpn_host_win.h",\n'
+        '    ]\n    libs = [ "dwmapi.lib", "oleacc.lib", "shcore.lib" ]\n  }\n\n'
+        '  if (is_mac) {\n    sources += [ "webui_browser_window_mac.mm" ]\n  }')
+    text = replace_once(text, '    "//chrome/browser:browser_public_dependencies",',
+        '    "//base/version_info",\n    "//base:i18n",\n    "//chrome/browser:browser_process",\n'
+        '    "//chrome/browser:browser_public_dependencies",\n'
+        '    "//chrome/browser/profiles:profile_util",\n'
+        '    "//chrome/browser/ui/navigator",')
+    text = replace_once(text, '    "//chrome/browser/ui/navigator",',
+        '    "//chrome/browser/ui/navigator",\n    "//chrome/browser/ui/thumbnails",')
     text = replace_once(text, '    "//components/omnibox/browser:vector_icons",',
         '    "//components/omnibox/browser:vector_icons",\n'
-        '    "//components/prefs",\n    "//components/url_formatter",\n    "//net",')
+        '    "//chrome/browser/net",\n'
+        '    "//components/bookmarks/browser",\n    "//components/download/content/public",\n'
+        '    "//components/favicon/content",\n'
+        '    "//components/find_in_page",\n'
+        '    "//components/permissions",\n'
+        '    "//chrome/browser/content_settings:content_settings_factory",\n'
+        '    "//components/content_settings/core/browser",\n'
+        '    "//chrome/browser/autocomplete",\n    "//components/omnibox/browser",\n'
+        '    "//chrome/browser/search_engines",\n    "//components/search_engines",\n'
+        '    "//chrome/browser/ssl",\n'
+        '    "//chrome/common:constants",\n'
+        '    "//chrome/browser:primitives",\n'
+        '    "//chrome/browser/prefs:util",\n'
+        '    "//chrome/browser/reading_list",\n    "//components/reading_list/core",\n'
+        '    "//chrome/browser/ui/select_file_policy",\n    "//ui/shell_dialogs",\n'
+        '    "//ui/base/clipboard",\n'
+        '    "//components/performance_manager",\n'
+        '    "//extensions/browser",\n    "//extensions/common",\n'
+        '    "//chrome/browser/extensions/api/passwords_private",\n'
+        '    "//chrome/browser/importer",\n'
+        '    "//chrome/browser/profiles/keep_alive",\n'
+        '    "//components/password_manager/core/browser/import:importer",\n'
+        '    "//components/user_data_importer/content",\n'
+        '    "//components/user_data_importer/utility",\n'
+        '    "//components/sessions",\n'
+        '    "//sql",\n'
+        '    "//crypto",\n'
+        '    "//components/autofill/core/browser",\n'
+        '    "//components/autofill/core/common",\n'
+        '    "//chrome/browser/history",\n    "//components/history/core/browser",\n'
+        '    "//components/history/core/common",\n'
+        '    "//components/os_crypt/async/browser",\n    "//components/os_crypt/async/common",\n'
+        '    "//components/prefs",\n    "//components/proxy_config",\n'
+        '    "//components/url_formatter",\n    "//components/zoom",\n    "//net",\n'
+        '    "//services/network/public/cpp",\n    "//skia",\n    "//ui/gfx/codec",\n    "//ui/native_theme",')
     writes[name] = text.encode()
     name = native_dir + "webui_browser_ui.cc"
     text = replace_once(originals[name], '#include <array>',
@@ -88,8 +442,41 @@ def plan(source):
         '  web_ui->AddMessageHandler(std::make_unique<SouluMessageHandler>(browser_));')
     text = replace_once(text, '                              IDR_WEBUI_BROWSER_WEBUI_BROWSER_HTML);',
         '                              IDR_WEBUI_BROWSER_SOULU_INDEX_HTML);')
+    text = replace_once(text, '  source->AddResourcePaths(kTabStripApiResources);',
+        '  source->AddFrameAncestor(GURL("chrome://webui-browser/"));\n'
+        '  source->AddResourcePaths(kTabStripApiResources);')
     writes[name] = text.encode()
     name = "chrome/common/chrome_features.cc"
+    net_build = "chrome/browser/net/BUILD.gn"
+    net_sources = replace_once(originals[net_build], '    "proxy_config_monitor.h",',
+        '    "proxy_config_monitor.h",\n    "sonect_adblock_win.h",')
+    net_sources = replace_once(net_sources, 'source_set("impl") {\n  sources = [',
+        'source_set("impl") {\n  sources = []\n  if (is_win) {\n    sources += [ "sonect_adblock_win.cc" ]\n  }\n  sources += [')
+    writes[net_build] = net_sources.encode()
+    client = "chrome/browser/chrome_content_browser_client.cc"
+    client_text = replace_once(originals[client], '#include "chrome/browser/net/profile_network_context_service.h"',
+        '#if defined(_WIN32)\n#include "chrome/browser/net/sonect_adblock_win.h"\n#endif\n'
+        '#include "chrome/browser/net/profile_network_context_service.h"')
+    client_text = replace_once(client_text, '    bool is_for_network_service) {\n#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)',
+        '    bool is_for_network_service) {\n#if BUILDFLAG(IS_WIN)\n'
+        '  if (type == URLLoaderFactoryType::kDocumentSubResource && browser_context &&\n'
+        '      isolation_info.top_frame_origin()) {\n'
+        '    sonect::AddAdblockFactory(*Profile::FromBrowserContext(browser_context),\n'
+        '                              *isolation_info.top_frame_origin(), factory_builder);\n'
+        '  }\n#endif\n#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)')
+    client_text = replace_once(client_text, '#include "chrome/browser/net/profile_network_context_service.h"',
+        '#include "components/viz/common/switches.h"\n#include "chrome/browser/net/profile_network_context_service.h"')
+    client_text = replace_once(client_text,
+        'ChromeContentBrowserClient::CreateBrowserMainParts(bool is_integration_test) {\n',
+        'ChromeContentBrowserClient::CreateBrowserMainParts(bool is_integration_test) {\n'
+        '  // Sonect: the WebUI browser frame embeds the tab surface. With the default\n'
+        '  // 4-frame surface sync deadline every tab-area resize (sidebar, panels,\n'
+        '  // adaptive tab row) stalls the whole window for ~67 ms. One frame is enough.\n'
+        '  base::CommandLine* sonect_command_line = base::CommandLine::ForCurrentProcess();\n'
+        '  if (!sonect_command_line->HasSwitch(::switches::kDeadlineToSynchronizeSurfaces)) {\n'
+        '    sonect_command_line->AppendSwitchASCII(::switches::kDeadlineToSynchronizeSurfaces, "1");\n'
+        '  }\n')
+    writes[client] = client_text.encode()
     writes[name] = replace_once(originals[name],
         'BASE_FEATURE(kWebium, base::FEATURE_DISABLED_BY_DEFAULT);',
         'BASE_FEATURE(kWebium, base::FEATURE_ENABLED_BY_DEFAULT);').encode()
@@ -97,14 +484,443 @@ def plan(source):
     old = '*result = result->Append(install_static::GetChromeInstallSubDirectory());'
     if originals[name].count(old) != 2:
         raise ValueError("Expected both local and roaming product roots")
-    writes[name] = originals[name].replace(old, '*result = result->Append(L"SouluChromium");').encode()
+    writes[name] = originals[name].replace(old, '*result = result->Append(L"SonectChromium");').encode()
     name = "chrome/browser/prefs/browser_prefs.cc"
     text = replace_once(originals[name],
         '  TRACE_EVENT0("browser", "chrome::RegisterProfilePrefs");',
         '  TRACE_EVENT0("browser", "chrome::RegisterProfilePrefs");\n'
-        '  registry->RegisterDictionaryPref("soulu.settings");')
+        '  registry->RegisterDictionaryPref("soulu.settings");\n'
+        '  registry->RegisterStringPref("sonect.vpn.settings", "");\n'
+        '  registry->RegisterStringPref("sonect.video.settings", "");')
     writes[name] = text.encode()
+    name = "chrome/app/theme/chromium/BRANDING"
+    branding = originals[name]
+    for key in ("PRODUCT_FULLNAME", "PRODUCT_SHORTNAME", "PRODUCT_INSTALLER_FULLNAME",
+                "PRODUCT_INSTALLER_SHORTNAME"):
+        old = "Chromium Installer" if "INSTALLER" in key else "Chromium"
+        new = "Sonect Installer" if "INSTALLER" in key else "Sonect"
+        branding = replace_once(branding, f"{key}={old}\n", f"{key}={new}\n")
+    writes[name] = branding.encode()
+    name = "chrome/app/chrome_version.rc.version"
+    metadata = replace_once(originals[name], ' PRODUCTVERSION @MAJOR@,@MINOR@,@BUILD@,@PATCH@',
+        f' PRODUCTVERSION {version.replace(".", ",")},0')
+    metadata = replace_once(metadata, 'VALUE "ProductVersion", "@MAJOR@.@MINOR@.@BUILD@.@PATCH@"',
+        f'VALUE "ProductVersion", "{version} Preview"')
+    writes[name] = metadata.encode()
+    writes["chrome/app/theme/chromium/win/chromium.ico"] = (ROOT / "ui/sonect-app-icon.ico").read_bytes()
+    name = history_dir + "BUILD.gn"
+    text = replace_once(originals[name], '  if (enable_dice_support) {',
+        '  if (is_win) {\n'
+        '    sources += [ "sonect_history_handler.cc", "sonect_history_handler.h" ]\n'
+        '    deps += [\n'
+        '      "//chrome/browser/browsing_data:constants",\n'
+        '      "//chrome/browser/resources/webui_browser:resources",\n'
+        '      "//components/history/core/common",\n'
+        '    ]\n  }\n\n'
+        '  if (enable_dice_support) {')
+    writes[name] = text.encode()
+    name = history_dir + "history_ui.cc"
+    text = replace_once(originals[name], '#include "chrome/grit/history_resources_map.h"',
+        '#include "chrome/grit/history_resources_map.h"\n\n'
+        '#if BUILDFLAG(IS_WIN)\n'
+        '#include "chrome/browser/ui/webui/history/sonect_history_handler.h"\n'
+        '#include "chrome/common/pref_names.h"\n'
+        '#include "chrome/grit/webui_browser_resources.h"\n'
+        '#include "components/history/core/common/pref_names.h"\n'
+        '#include "components/prefs/pref_service.h"\n'
+        '#endif')
+    history_assets = (
+        "fonts/Onest-Medium.ttf", "fonts/Onest-Regular.ttf", "fonts/Onest-SemiBold.ttf",
+        "history-icon.svg", "history-native.js", "history-site.svg", "history.css", "history.html",
+        "history.js", "typography.css", "typography.js",
+    )
+    history_resources = "".join(
+        f'  data_source->AddResourcePath("soulu/{path}",\n'
+        f'      IDR_WEBUI_BROWSER_SOULU_{re.sub(r"[^A-Z0-9]", "_", path.upper())});\n'
+        for path in history_assets
+    )
+    text = replace_once(text, '  history::InitializePlatformHandlers(web_ui, data_source);',
+        '  history::InitializePlatformHandlers(web_ui, data_source);\n'
+        '#if BUILDFLAG(IS_WIN)\n' + history_resources +
+        '  data_source->UseStringsJs();\n'
+        '  const auto* profile_prefs = profile->GetPrefs();\n'
+        '  const auto& sonect = profile_prefs->GetDict("soulu.settings");\n'
+        '  const auto* language = sonect.FindString("language");\n'
+        '  const auto* theme = sonect.FindString("theme");\n'
+        '  data_source->AddString("sonectHistoryLanguage", language ? *language : "ru");\n'
+        '  data_source->AddString("sonectHistoryTheme", theme ? *theme : "system");\n'
+        '  data_source->AddString("sonectHistoryProfileName", profile_prefs->GetString(prefs::kProfileName));\n'
+        '  data_source->AddBoolean("sonectHistoryIncognito", profile->IsOffTheRecord());\n'
+        '  data_source->AddBoolean("sonectHistoryGroupDays", sonect.FindBool("historyGroupDays").value_or(true));\n'
+        '  const auto* filter = sonect.FindString("historyDefaultFilter");\n'
+        '  data_source->AddString("sonectHistoryDefaultFilter", filter ? *filter : "all");\n'
+        '  data_source->AddBoolean("sonectHistorySaveHistory",\n'
+        '                         !profile_prefs->GetBoolean(prefs::kSavingBrowserHistoryDisabled));\n'
+        '  web_ui->AddMessageHandler(CreateSonectHistoryHandler());\n'
+        '#endif')
+    writes[name] = text.encode()
+    name = "chrome/browser/net/proxy_config_monitor.h"
+    text = replace_once(originals[name], "#include <memory>", "#include <memory>\n#include <optional>")
+    text = replace_once(text, '#include "net/proxy_resolution/proxy_config_service.h"',
+        '#include "net/proxy_resolution/proxy_config_service.h"\n'
+        '#include "net/proxy_resolution/proxy_config_with_annotation.h"')
+    text = replace_once(text, "  void FlushForTesting();", """  void FlushForTesting();
+
+  // Session-only proxy override for Sonect browser profiles. Local-state
+  // network contexts and profiles with managed proxy preferences are unaffected.
+  static void SetSonectProxyConfig(std::optional<net::ProxyConfigWithAnnotation> config);""")
+    text = replace_once(text, " private:\n  // net::ProxyConfigService::Observer implementation:",
+        " private:\n  const net::ProxyConfigWithAnnotation* GetSonectProxyConfig() const;\n"
+        "  raw_ptr<PrefService> sonect_profile_prefs_ = nullptr;\n\n"
+        "  // net::ProxyConfigService::Observer implementation:")
+    writes[name] = text.encode()
+    name = "chrome/browser/net/proxy_config_monitor.cc"
+    text = replace_once(originals[name], "#include <utility>",
+        '#include <set>\n#include <utility>\n\n#include "base/no_destructor.h"\n'
+        '#include "components/prefs/pref_service.h"\n'
+        '#include "components/proxy_config/proxy_config_pref_names.h"')
+    text = replace_once(text, "using content::BrowserThread;", """using content::BrowserThread;
+
+namespace {
+struct SonectProxyState {
+  std::optional<net::ProxyConfigWithAnnotation> config;
+  std::set<ProxyConfigMonitor*> profile_monitors;
+};
+
+SonectProxyState& GetSonectProxyState() {
+  static base::NoDestructor<SonectProxyState> state;
+  return *state;
+}
+}  // namespace
+
+const net::ProxyConfigWithAnnotation* ProxyConfigMonitor::GetSonectProxyConfig() const {
+  if (!sonect_profile_prefs_ ||
+      sonect_profile_prefs_->IsManagedPreference(proxy_config::prefs::kProxy) ||
+      sonect_profile_prefs_->IsManagedPreference(proxy_config::prefs::kProxyOverrideRules)) {
+    return nullptr;
+  }
+  const auto& config = GetSonectProxyState().config;
+  return config ? &*config : nullptr;
+}
+
+void ProxyConfigMonitor::SetSonectProxyConfig(
+    std::optional<net::ProxyConfigWithAnnotation> config) {
+  DCHECK_CURRENTLY_ON(BrowserThread::UI);
+  auto& state = GetSonectProxyState();
+  state.config = std::move(config);
+  for (auto* monitor : state.profile_monitors) {
+    net::ProxyConfigWithAnnotation native_config;
+    auto availability = monitor->proxy_config_service_->GetLatestProxyConfig(&native_config);
+    if (availability != net::ProxyConfigService::CONFIG_PENDING || monitor->GetSonectProxyConfig()) {
+      monitor->OnProxyConfigChanged(native_config, availability);
+    }
+  }
+}""")
+    text = replace_once(text, "  DCHECK(profile);", "  DCHECK(profile);\n"
+        "  sonect_profile_prefs_ = profile->GetPrefs();\n"
+        "  GetSonectProxyState().profile_monitors.insert(this);")
+    text = replace_once(text, "  proxy_config_service_->RemoveObserver(this);",
+        "  if (sonect_profile_prefs_) GetSonectProxyState().profile_monitors.erase(this);\n"
+        "  proxy_config_service_->RemoveObserver(this);")
+    text = replace_once(text, "  net::ProxyConfigWithAnnotation proxy_config;",
+        "  if (const auto* override_config = GetSonectProxyConfig()) {\n"
+        "    network_context_params->initial_proxy_config = *override_config;\n    return;\n  }\n\n"
+        "  net::ProxyConfigWithAnnotation proxy_config;")
+    text = replace_once(text, "  for (const auto& proxy_config_client : proxy_config_client_set_) {",
+        "  const auto* override_config = GetSonectProxyConfig();\n"
+        "  for (const auto& proxy_config_client : proxy_config_client_set_) {\n"
+        "    if (override_config) {\n"
+        "      proxy_config_client->OnProxyConfigUpdated(*override_config);\n"
+        "      continue;\n    }")
+    writes[name] = text.encode()
+    name = home_dir + "BUILD.gn"
+    text = replace_once(originals[name], '  public = [ "new_tab_page_handler.h" ]',
+        '  if (is_win) {\n'
+        '    sources += [ "sonect_home_handler.cc", "sonect_home_handler.h" ]\n  }\n'
+        '  public = [ "new_tab_page_handler.h" ]')
+    text = replace_once(text, '    "//chrome/browser/contextual_search",',
+        '    "//chrome/browser/bookmarks",\n'
+        '    "//chrome/browser/content_settings:content_settings_factory",\n'
+        '    "//chrome/browser/contextual_search",\n'
+        '    "//chrome/browser/resources/webui_browser:resources",\n'
+        '    "//components/bookmarks/browser",\n'
+        '    "//components/content_settings/core/browser",\n'
+        '    "//components/url_formatter",')
+    writes[name] = text.encode()
+    name = home_dir + "new_tab_page_ui.cc"
+    text = replace_once(originals[name], '#include "chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.h"',
+        '#include "chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.h"\n\n'
+        '#if defined(_WIN32)\n'
+        '#include "chrome/browser/ui/webui/new_tab_page/sonect_home_handler.h"\n'
+        '#include "chrome/grit/webui_browser_resources.h"\n'
+        '#endif')
+    home_assets = (
+        "fonts/Onest-Medium.ttf", "fonts/Onest-Regular.ttf", "fonts/Onest-SemiBold.ttf",
+        "geometry.css", "home-i18n.js", "home-native.js", "home.css", "home.html", "home.js",
+        "providers/google.png", "providers/perplexity.ico", "select-control.css", "select-control.js", "sonect-home.png",
+        "typography.css", "typography.js",
+    )
+    home_resources = "".join(
+        f'  source->AddResourcePath("soulu/{path}",\n'
+        f'      IDR_WEBUI_BROWSER_SOULU_{re.sub(r"[^A-Z0-9]", "_", path.upper())});\n'
+        for path in home_assets
+    )
+    text = replace_once(text, '      profile_, session_allows_drag_and_drop);',
+        '      profile_, session_allows_drag_and_drop);\n'
+        '#if BUILDFLAG(IS_WIN)\n' + home_resources +
+        '  source->SetDefaultResource(IDR_WEBUI_BROWSER_SOULU_HOME_HTML);\n'
+        '  web_ui->AddMessageHandler(CreateSonectHomeHandler());\n'
+        '#endif')
+    writes[name] = text.encode()
+    # --- Oki 2026-12-05: launch fixes for the first native run ---
+    # Privileged shell keeps Trusted Types: tab templates go through the HTML
+    # sanitizer, and only select-control.js may be loaded by script URL.
+    renderer = assets["renderer.js"].decode()
+    renderer = replace_once(renderer, "document.createRange().createContextualFragment(", "sonectFragment(")
+    renderer = ("const sonectFragment=html=>{const box=document.createElement('div');"
+                "box.setHTML(html,{sanitizer:{}});const fragment=document.createDocumentFragment();"
+                "fragment.append(...box.childNodes);return fragment;};\n" + renderer)
+    typography = replace_once(assets["typography.js"].decode(),
+        "script.src=new URL('select-control.js',document.currentScript.src).href;",
+        "script.src=(window.sonectScriptPolicy??=trustedTypes.createPolicy('sonect-script',{createScriptURL:u=>{"
+        "const x=new URL(u);if(x.origin!==location.origin||!x.pathname.endsWith('/select-control.js'))"
+        "throw new TypeError('Blocked script URL');return x.href;}}))"
+        ".createScriptURL(new URL('select-control.js',document.currentScript.src).href);")
+    for written in list(writes):
+        if written.endswith("/soulu/renderer.js"):
+            writes[written] = renderer.encode()
+        if written.endswith("/soulu/typography.js"):
+            writes[written] = typography.encode()
+    name = native_dir + "webui_browser_ui.cc"
+    text = replace_once(writes[name].decode(), '#include <array>',
+        '#include <array>\n#include "base/strings/strcat.h"')
+    text = replace_once(text, '  source->AddLocalizedStrings(kStrings);\n',
+        '  source->AddLocalizedStrings(kStrings);\n'
+        '  // Sonect onboarding/settings surfaces are same-origin frames.\n'
+        '  source->OverrideContentSecurityPolicy(\n'
+        '      network::mojom::CSPDirectiveName::ChildSrc, "child-src \'self\';");\n'
+        '  source->OverrideContentSecurityPolicy(\n'
+        '      network::mojom::CSPDirectiveName::TrustedTypes,\n'
+        '      base::StrCat({webui::kDefaultTrustedTypesPolicies, " sonect-script;"}));\n')
+    # Oki 2026-12-06 (crash dump 8608ec95, 02:30:45): chrome://webui-browser
+    # loaded outside the shell WebContents (a shell reload routed through
+    # OpenURLFromTab into a tab, or an extension opening the URL) dereferenced
+    # a null WebUIBrowserWindow. Keep such a copy inert, with no bindings.
+    text = replace_once(text,
+        '      WebUIBrowserWindow::FromWebShellWebContents(web_ui->GetWebContents());\n',
+        '      WebUIBrowserWindow::FromWebShellWebContents(web_ui->GetWebContents());\n'
+        '  if (!webui_browser_window) {\n'
+        '    web_ui->SetBindings(content::BindingsPolicySet());\n'
+        '    return;\n'
+        '  }\n')
+    writes[name] = text.encode()
+    name = home_dir + "new_tab_page_ui.cc"
+    writes[name] = replace_once(writes[name].decode(), '" composebox-input;"',
+        '" composebox-input sonect-script;"').encode()
+    # Sonect draws its own caption (CEF parity): frameless window on Windows,
+    # resize edges handled by the client view.
+    name = native_dir + "webui_browser_window.cc"
+    writes[name] = replace_once(originals[name],
+        '#if BUILDFLAG(IS_CHROMEOS)\n  params.remove_standard_frame = true;',
+        '#if BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_WIN)\n  params.remove_standard_frame = true;').encode()
+    # Oki 2026-12-06: caption/edge presses must not descend into the WebUI
+    # contents (the renderer consumes them and DefWindowProc never starts the
+    # move/size loop). Mirror the ChromeOS branch for any non-client component.
+    writes[name] = replace_once(writes[name].decode(),
+        '#else\n'
+        '  // Other platforms such as Windows do hit testing (WM_NCHITTEST) before\n',
+        '#elif BUILDFLAG(IS_WIN)\n'
+        '  if (GetWidget()) {\n'
+        '    const int component = GetWidget()->GetNonClientComponent(location);\n'
+        '    if (component != HTCLIENT && component != HTNOWHERE) {\n'
+        '      return false;\n'
+        '    }\n'
+        '  }\n'
+        '  return true;\n'
+        '#else\n'
+        '  // Other platforms such as Windows do hit testing (WM_NCHITTEST) before\n').encode()
+    # Site permission requests (camera, microphone, location, notifications)
+    # use the Sonect shell prompt in Webium windows, as in the CEF version:
+    # Webium has no location bar, so Chromium's bubble/chip never appears.
+    name = "chrome/browser/ui/views/permissions/permission_prompt_factory.cc"
+    text = replace_once(originals[name],
+        '#include "chrome/browser/ui/webui/webui_embedding_context.h"\n',
+        '#include "chrome/browser/ui/webui/webui_embedding_context.h"\n'
+        '#include "chrome/browser/ui/webui_browser/sonect_permission_prompt.h"\n')
+    text = replace_once(text,
+        'std::unique_ptr<permissions::PermissionPrompt> CreatePermissionPrompt(\n'
+        '    content::WebContents* web_contents,\n'
+        '    permissions::PermissionPrompt::Delegate* delegate) {\n',
+        'std::unique_ptr<permissions::PermissionPrompt> CreatePermissionPrompt(\n'
+        '    content::WebContents* web_contents,\n'
+        '    permissions::PermissionPrompt::Delegate* delegate) {\n'
+        '  if (auto prompt = sonect::MaybeCreatePermissionPrompt(\n'
+        '          GetBrowser(web_contents), web_contents, delegate)) {\n'
+        '    return prompt;\n'
+        '  }\n')
+    writes[name] = text.encode()
+    name = native_dir + "webui_browser_client_view.cc"
+    writes[name] = replace_once(originals[name],
+        'int WebUIBrowserClientView::NonClientHitTest(const gfx::Point& point) {\n',
+        'int WebUIBrowserClientView::NonClientHitTest(const gfx::Point& point) {\n'
+        '#if BUILDFLAG(IS_WIN)\n'
+        '  if (GetWidget() && !GetWidget()->IsMaximized() &&\n'
+        '      !GetWidget()->IsFullscreen()) {\n'
+        '    constexpr int kEdge = 6;\n'
+        '    const bool left = point.x() < kEdge;\n'
+        '    const bool right = point.x() >= width() - kEdge;\n'
+        '    const bool top = point.y() < kEdge;\n'
+        '    const bool bottom = point.y() >= height() - kEdge;\n'
+        '    if (top && left) return HTTOPLEFT;\n'
+        '    if (top && right) return HTTOPRIGHT;\n'
+        '    if (bottom && left) return HTBOTTOMLEFT;\n'
+        '    if (bottom && right) return HTBOTTOMRIGHT;\n'
+        '    if (left) return HTLEFT;\n'
+        '    if (right) return HTRIGHT;\n'
+        '    if (top) return HTTOP;\n'
+        '    if (bottom) return HTBOTTOM;\n'
+        '  }\n'
+        '#endif\n').replace('#include "ui/base/hit_test.h"',
+        '#include "build/build_config.h"\n#include "ui/base/hit_test.h"', 1).encode()
+    # --- Oki 2026-12-05 r3: CEF parity + branding polish ---
+    # OS window title is just "Sonect", like the CEF build.
+    name = native_dir + "webui_browser_window.cc"
+    writes[name] = replace_once(writes[name].decode(),
+        '  return WindowMetadataController::From(browser_window_->browser())\n'
+        '      ->GetWindowTitleForCurrentTab(true /* include_app_name */);\n',
+        '  // Sonect (CEF parity): the OS window title is only the product name.\n'
+        '  return u"Sonect";\n').encode()
+    # Sonect has its own onboarding; never show Chromium's sign-in intro.
+    name = "chrome/browser/ui/startup/first_run_service.cc"
+    text = replace_once(originals[name], '#include "base/no_destructor.h"\n',
+        '#include "base/no_destructor.h"\n#include "build/build_config.h"\n')
+    text = replace_once(text, 'bool IsFirstRunEligibleProcess() {\n',
+        'bool IsFirstRunEligibleProcess() {\n'
+        '#if BUILDFLAG(IS_WIN)\n'
+        '  // Sonect ships its own onboarding instead of the Chromium sign-in intro.\n'
+        '  return false;\n'
+        '#else\n')
+    writes[name] = replace_once(text, '      switches::kNoFirstRun);\n}\n',
+        '      switches::kNoFirstRun);\n#endif\n}\n').encode()
+    # Product logo (tab icon of internal pages, About, dialogs) is the Sonect icon.
+    icon = lambda size: (ROOT / f"ui/branding/sonect-{size}.png").read_bytes()
+    theme = "chrome/app/theme/"
+    for target, size in (
+        ("default_100_percent/chromium/product_logo_16.png", 16),
+        ("default_100_percent/chromium/product_logo_32.png", 32),
+        ("default_200_percent/chromium/product_logo_16.png", 32),
+        ("default_200_percent/chromium/product_logo_32.png", 64),
+        ("chromium/product_logo_16.png", 16), ("chromium/product_logo_24.png", 24),
+        ("chromium/product_logo_48.png", 48), ("chromium/product_logo_64.png", 64),
+        ("chromium/product_logo_128.png", 128), ("chromium/product_logo_256.png", 256),
+    ):
+        writes[theme + target] = icon(size)
+    import base64
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+           '<image width="256" height="256" href="data:image/png;base64,'
+           + base64.b64encode(icon(256)).decode() + '"/></svg>\n').encode()
+    writes[theme + "chromium/product_logo.svg"] = svg
+    writes[theme + "chromium/product_logo_animation.svg"] = svg
+    _sonect_branding(source, originals, writes)
     return writes
+
+
+def _sonect_branding(source, originals, writes):
+    """Rebrand Chromium's product strings to Sonect, replace "Chrome Web Store"
+    with a neutral "Web Store", and carry every translation over to the new
+    message fingerprints (grit ids are hashes of the English text)."""
+    import sys, tempfile
+    grit_dir = str(source / "tools" / "grit")
+    if grit_dir not in sys.path:
+        sys.path.insert(0, grit_dir)
+    from grit import grd_reader
+    from grit.node import message as message_node
+    message = re.compile(r'(<message\b[^>]*>)(.*?)(</message>)', re.S)
+    translation = re.compile(r'<translation id="(\d+)">(.*?)</translation>', re.S)
+    ru_store = re.compile('(\u043c\u0430\u0433\u0430\u0437\u0438\u043d\\w*) Chrome')
+    app = source / "chrome/app"
+
+    def tree_ids(grd, texts):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            exprs = []
+            for path in app.rglob("*"):
+                if path.suffix not in (".grd", ".grdp") or not path.is_file():
+                    continue
+                rel = path.relative_to(source).as_posix()
+                data = texts.get(rel)
+                if data is None:
+                    data = path.read_text(encoding="utf-8")
+                out = tmp / path.relative_to(app)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text(data, encoding="utf-8")
+                if rel in texts:
+                    exprs.append(data)
+            names = set(re.findall(r"\b([A-Za-z_]\w*)\b",
+                                   " ".join(re.findall(r'expr="([^"]*)"', " ".join(exprs)))))
+            defs = {n: False for n in names}
+            for n in ("is_win", "is_linux", "is_macosx", "is_android", "is_ios", "is_chromeos",
+                      "is_posix", "is_fuchsia", "is_bsd", "not", "and", "or", "pp_ifdef", "lang",
+                      "True", "False", "in"):
+                defs.pop(n, None)
+            defs.update({"toolkit_views": True, "use_aura": True})
+            res = grd_reader.Parse(str(tmp / Path(grd).relative_to("chrome/app")),
+                                   defines=defs, target_platform="win32")
+            found = {}
+            for node in res.Preorder():
+                if isinstance(node, message_node.MessageNode):
+                    found.setdefault(node.attrs["name"], []).extend(c.GetId() for c in node.GetCliques())
+            return found
+
+    def bundle(grd, parts, product, xtb_prefix):
+        files = [grd] + parts
+        old = {f: writes[f].decode() if f in writes else originals[f] for f in files}
+        def rebrand(m):
+            body = m.group(2)
+            if "Chromium Authors" in body:
+                return m.group(0)  # Keep the upstream copyright attribution.
+            if product:
+                body = body.replace("Chromium", "Sonect")
+            return m.group(1) + body.replace("Chrome Web Store", "Web Store") + m.group(3)
+        new = {f: message.sub(rebrand, text) for f, text in old.items()}
+        old_ids, new_ids = tree_ids(grd, old), tree_ids(grd, new)
+        remap = {}
+        for name, values in old_ids.items():
+            for before, after in zip(values, new_ids.get(name, [])):
+                if before != after:
+                    remap[before] = after
+        for f, text in new.items():
+            writes[f] = text.encode()
+        prefix = f"chrome/app/resources/{xtb_prefix}_"
+        for name in originals:
+            if not (name.startswith(prefix) and name.endswith(".xtb")):
+                continue
+            lang = name[len(prefix):-len(".xtb")]
+            base = writes[name].decode() if name in writes else originals[name]
+            # A new fingerprint may equal an existing message's id; grit refuses
+            # duplicate translations, so keep the first one only.
+            seen = {i for i in re.findall(r'<translation id="(\d+)"', base) if i not in remap}
+            def move(m):
+                if m.group(1) not in remap:
+                    return m.group(0)
+                if remap[m.group(1)] in seen:
+                    return ""
+                seen.add(remap[m.group(1)])
+                text = m.group(2)
+                if product:
+                    text = text.replace("Chromium", "Sonect")
+                text = text.replace("Chrome Web Store", "Web Store")
+                if lang == "ru":
+                    text = ru_store.sub(r"\1", text)
+                return f'<translation id="{remap[m.group(1)]}">{text}</translation>'
+            writes[name] = translation.sub(move, base).encode()
+
+    bundle("chrome/app/chromium_strings.grd", ["chrome/app/settings_chromium_strings.grdp"],
+           True, "chromium_strings")
+    bundle("chrome/app/generated_resources.grd",
+           [f"chrome/app/{n}.grdp" for n in ("extensions_strings", "settings_strings",
+                                             "chromeos_strings", "os_settings_strings")],
+           False, "generated_resources")
 
 
 def prepare(source, check=False):
@@ -121,6 +937,9 @@ def prepare(source, check=False):
         for name, data in writes.items():
             destination = source / name
             destination.parent.mkdir(parents=True, exist_ok=True)
+            # Keep mtimes of unchanged files so incremental builds stay incremental.
+            if destination.is_file() and destination.read_bytes() == data:
+                continue
             destination.write_bytes(data)
         (source / "SOULU-SOURCE.json").write_text(json.dumps(report, indent=2) + "\n")
     return report

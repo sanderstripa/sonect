@@ -29,7 +29,10 @@ def inspect(work_root):
         blockers.append("Windows x64 host required for this native build configuration")
     if any(c.isspace() for c in str(work_root)) or not str(work_root).isascii():
         blockers.append("Use a short ASCII work-root without spaces, e.g. C:\\soulu-build")
-    if free < limits["minimum_free_gb"] * 10**9:
+    has_synced_checkout = (work_root / "chromium/.gclient_previous_sync_commits").is_file()
+    if free < 30 * 1024**3:
+        blockers.append("At least 30 GiB must remain free for Windows")
+    elif not has_synced_checkout and free < limits["minimum_free_gb"] * 10**9:
         blockers.append("At least 100 GB free disk space is required before initial checkout")
     elif free < limits["recommended_free_gb"] * 10**9:
         notes.append("300 GB free SSD is recommended; 100 GB is the upstream minimum, not a guarantee")
@@ -70,10 +73,15 @@ def inspect(work_root):
             report["visual_studio"] = [i["installationPath"] for i in installs]
             if not installs:
                 blockers.append("Visual Studio 2026 C++ x64 tools and MFC/ATL components are required")
-        sdk = programs / "Windows Kits/10/Include" / limits["sdk_version"] / "um/Windows.h"
+        sdk_root = programs / "Windows Kits/10"
+        sdk = sdk_root / "Include" / limits["sdk_version"] / "um/Windows.h"
         report["sdk_header"] = str(sdk)
         if not sdk.is_file():
             blockers.append("Windows SDK 10.0.28000.2270 (headers 10.0.28000.0) is missing")
+        debugger_runtime = sdk_root / "Debuggers/x64/dbghelp.dll"
+        report["sdk_debugger_runtime"] = str(debugger_runtime)
+        if not debugger_runtime.is_file():
+            blockers.append("Install x64 Debugging Tools for Windows from the Windows SDK")
     return report
 
 

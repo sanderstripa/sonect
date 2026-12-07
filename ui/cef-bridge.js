@@ -7,7 +7,7 @@
   const emit = (name, value) => {
     for (const listener of listeners.get(name) || []) listener(value);
   };
-  window.__souluEmit = emit;
+  window.__sonectEmit = emit;
 
   const subscribe = (name, callback) => {
     if (!listeners.has(name)) listeners.set(name, new Set());
@@ -31,6 +31,7 @@
   // Independent surfaces may overlap during a transition. Closing one must
   // not shrink the OSR host while another still owns client-area content.
   const popovers = new Set();
+  let overviewEpoch=0;
   window.browserShell = {
     showMenu: (items,x,y) => invoke("browser.menu.show",{items,x:Math.round(x),y:Math.round(y)}),
     translation: (action,payload) => invoke("browser.translate."+action,payload),
@@ -53,6 +54,8 @@
     passwordSources: () => invoke("browser.import.sources"),
     passwordBrowsers: () => invoke("browser.import.browsers"),
     importPasswords: value => invoke("browser.import.passwords", value),
+    adblockStatus: () => invoke("browser.adblock.status"),
+    updateAdblockFilters: () => invoke("browser.adblock.update"),
     browserImport: (action, value) => invoke("browser.import." + action, value),
     getSiteRules: () => invoke("browser.sites.get"),
     setSiteRule: value => invoke("browser.sites.set", value),
@@ -61,8 +64,48 @@
     checkUpdates: () => invoke("browser.update.check"),
     switchTab: id => invoke("browser.switchTab", id),
     closeTab: id => invoke("browser.closeTab", id),
+    updateTabDropLayout: layout => invoke("browser.tabDrag.layout",layout),
+    startWindowTabDrag: (id,layout) => invoke("browser.tabDrag.begin",{id,layout}),
+    onTabDragMoved: callback => subscribe("tabDragMoved",callback),
+    keepShellMotion: duration => invoke("browser.shell.motion",duration),
+    reorderTab: (id,target) => invoke("browser.reorderTab",{id,target}),
     pinTab: id => invoke("browser.pinTab", id),
     setBookmarksSidebar: value => invoke("browser.bookmarks.sidebar", value),
+    exportBookmarks: () => invoke("browser.bookmarks.export"),
+    readingList: (kind, payload) => invoke("browser.readingList", {kind,...payload}),
+    onReadingListChanged: callback => subscribe("readingListChanged", callback),
+    manageBookmarks: () => invoke("browser.settings.openWindow", "bookmarks"),
+    changeBookmark: async data => {
+      const state=await invoke("browser.state.get");
+      const profile=state.incognito?"__incognito__":state.activeProfileId;
+      let rows=(await invoke("browser.bookmarks.get")).map(row=>({...row}));
+      let id=data.id;
+      const item=rows.find(row=>row.id===id);
+      if(id&&!item)throw Error("Bookmark no longer exists");
+      if(data.kind==="save"){
+        id??=rows.reduce((max,row)=>Math.max(max,row.id),0)+1;
+        const next={...item,id,title:data.title,parentId:data.parentId,
+          type:data.folder?"folder":"url",order:item?.order??rows.length,
+          createdAt:item?.createdAt??Date.now(),updatedAt:Date.now()};
+        if(!data.folder)next.url=data.url;
+        if(item)rows[rows.indexOf(item)]=next;else rows.push(next);
+      }else if(data.kind==="remove"){
+        const ids=new Set([id]);
+        for(let pass=0;pass<65;pass++){
+          const size=ids.size;
+          for(const row of rows)if(ids.has(row.parentId))ids.add(row.id);
+          if(ids.size===size)break;
+        }
+        rows=rows.filter(row=>!ids.has(row.id));
+      }else if(data.kind==="move"){
+        const siblings=rows.filter(row=>row.id!==id&&(row.parentId||0)===data.parentId).sort((a,b)=>a.order-b.order);
+        const anchor=siblings.findIndex(row=>row.id===(data.beforeId||data.afterId));
+        item.parentId=data.parentId;
+        siblings.splice(anchor<0?siblings.length:anchor+Number(Boolean(data.afterId)),0,item);
+        siblings.forEach((row,index)=>{row.order=index;});
+      }else throw Error("Unknown bookmark action");
+      return {id,rows:await invoke("browser.bookmarks.replace",{rows,profile})};
+    },
     toggleSidebar: () => invoke("browser.toggleSidebar"),
     setRightPanel: width => invoke("browser.setRightPanel", width),
     setSuggestionsHeight: height => invoke("browser.setSuggestionsHeight", height),
@@ -75,7 +118,18 @@
     find: (value, forward = true) => invoke("browser.find", {text:value, forward}),
     suggestions: value => invoke("browser.suggestions", value),
     getDownloads: () => invoke("browser.downloads.get"),
-    setOverview: async value => {if(!value)await window.souluNavigation?.animateOverviewClose?.();return invoke("browser.overview",value);},
+    setOverview: async value => {
+      const epoch=++overviewEpoch;
+      if(value)window.sonectNavigation?.cancelOverviewClose?.();
+      else {
+        await invoke("browser.shell.motion",300);
+        if(epoch!==overviewEpoch)return;
+        await window.sonectNavigation?.animateOverviewClose?.();
+      }
+      if(epoch!==overviewEpoch)return;
+      try{return await invoke("browser.overview",value);}
+      catch(error){if(epoch===overviewEpoch)window.sonectNavigation?.cancelOverviewClose?.();throw error;}
+    },
     onEditBookmark: callback => subscribe("editBookmark",callback),
     setPopover: (value, owner = 'default') => {
       if (value) popovers.add(owner); else popovers.delete(owner);
@@ -86,7 +140,6 @@
     replaceBookmarks: (rows, profile) => invoke("browser.bookmarks.replace", profile===undefined?rows:{rows,profile}),
     getBookmarks: () => invoke("browser.bookmarks.get"),
     addBookmark: () => invoke("browser.bookmarks.add"),
-    setHomeFavorite: (id, selected, profile) => invoke("browser.bookmarks.homeFavorite", {id, selected, profile}),
     removeBookmark: id => invoke("browser.bookmarks.remove", id),
     openBookmark: url => invoke("browser.bookmarks.open", url),
     getSettingsSite: tabId => invoke("browser.settings.siteSnapshot", {tabId}),

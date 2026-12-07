@@ -3,7 +3,7 @@ use adblock::{Engine, lists::{FilterSet, ParseOptions}, request::Request};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{ffi::{CStr, CString, c_char}, fs, io::Read, path::{Path, PathBuf},
-    sync::{Arc, OnceLock, RwLock}, time::{Duration, SystemTime, UNIX_EPOCH}};
+    sync::{Arc, Mutex, OnceLock, RwLock}, time::{Duration, SystemTime, UNIX_EPOCH}};
 
 const SOURCES: [&str; 3] = ["https://easylist.to/easylist/easylist.txt",
     "https://easylist.to/easylist/easyprivacy.txt",
@@ -13,6 +13,8 @@ const BASELINE: [&str; 3] = [include_str!("../filters/easylist.txt"),
 const INTERVAL: u64 = 24 * 60 * 60;
 const LIMIT: usize = 16 * 1024 * 1024;
 static STATE: OnceLock<RwLock<State>> = OnceLock::new();
+static CACHE_PATH: OnceLock<PathBuf> = OnceLock::new();
+static UPDATE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Bundle { schema: u32, updated: u64, lists: Vec<String>, digest: String }
@@ -121,6 +123,19 @@ fn install_update(path:&Path,lists:Vec<String>,state:&RwLock<State>)->Result<(),
     Ok(())
 }
 fn rules() -> Option<Arc<Rules>> { STATE.get()?.read().ok().map(|s| Arc::clone(&s.rules)) }
+
+fn refresh_lists() -> Result<(), String> {
+    let _lock = UPDATE_LOCK.try_lock().map_err(|_| "A filter update is already running")?;
+    let path = CACHE_PATH.get().ok_or("Engine not initialized")?;
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| update(path)))
+        .unwrap_or_else(|_| Err("Filter update interrupted; retained working rules".into()));
+    if let Err(error) = &result {
+        if let Some(state) = STATE.get() {
+            if let Ok(mut state) = state.write() { state.error.clone_from(error); }
+        }
+    }
+    result
+}
 fn network_request(url: &str,source: &str,kind: &str,method: &str) -> Result<Request,String> {
     fn canonical(text:&str)->Result<String,String>{
         let mut url=url::Url::parse(text).map_err(|e|e.to_string())?;
@@ -158,11 +173,10 @@ pub unsafe extern "C" fn soulu_ab_init(cache: *const c_char, fixture: *const c_c
         Rules{engine:Engine::new_with_filter_set(set),..rules}
     };
     if STATE.set(RwLock::new(State {rules:Arc::new(rules),updated,error,origin:origin.into()})).is_err() { return false; }
+    if CACHE_PATH.set(path).is_err() { return false; }
     if updates {std::thread::spawn(move || loop {
         let due = STATE.get().and_then(|s|s.read().ok()).map(|s| now().saturating_sub(s.updated)>=INTERVAL).unwrap_or(false);
-        if due { if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(||update(&path))).unwrap_or_else(|_|Err("Filter update panic; retained working rules".into())) {
-            if let Some(state) = STATE.get() { if let Ok(mut s) = state.write() {s.error=e;} }
-        } }
+        if due { let _ = refresh_lists(); }
         std::thread::sleep(Duration::from_secs(3600));
     });}
     true
@@ -199,6 +213,14 @@ pub extern "C" fn soulu_ab_status() -> *mut c_char { boundary(|| {
         "networkRules":state.rules.network,"cosmeticRules":state.rules.cosmetic,
         "versions":state.rules.versions,"lastSuccessfulUpdate":state.updated,
         "lastUpdateError":state.error,"source":state.origin,"updateIntervalSeconds":INTERVAL}).to_string())
+}) }
+#[unsafe(no_mangle)]
+pub extern "C" fn soulu_ab_update() -> *mut c_char { boundary(|| {
+    match refresh_lists() {
+        Ok(()) => soulu_ab_status(),
+        Err(error) => output(serde_json::json!({"ready":STATE.get().is_some(),
+            "lastUpdateError":error}).to_string()),
+    }
 }) }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn soulu_ab_free(ptr: *mut c_char) {

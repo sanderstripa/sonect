@@ -62,7 +62,7 @@ func fetchURL(raw string, max int64) ([]byte, error) {
 	if e != nil {
 		return nil, e
 	}
-	request.Header.Set("User-Agent", "Soulu-Components/1.0.73")
+	request.Header.Set("User-Agent", "Sonect-Components/1.0.73")
 	response, e := httpClient.Do(request)
 	if e != nil {
 		return nil, e
@@ -350,7 +350,7 @@ func extractComponent(archive []byte, exe string) (map[string][]byte, error) {
 }
 func manageComponent(r object) (object, error) {
 	if boolean(r, "proxy") {
-		proxy, _ := url.Parse("socks5://127.0.0.1:17890")
+		proxy, _ := url.Parse(fmt.Sprintf("socks5://127.0.0.1:%d", proxyPort))
 		transport := http.DefaultTransport.(*http.Transport).Clone()
 		transport.Proxy = http.ProxyURL(proxy)
 		copy := *httpClient

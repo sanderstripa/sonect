@@ -10,7 +10,7 @@ used. **Native compilation has not yet been run. There is no accepted ZIP.**
 | --- | --- |
 | Chromium 156.0.8078.48 | `d0c02bfad08ec92a6ffcf989e53cd995e6381a4c` |
 | depot_tools | `816da11f80777dcf8c10bdaa84df18450dcba12a` |
-| Soulu CEF visual reference | `f3a4ae3fc1f15487c95811de8010524ab95b311b` |
+| Sonect CEF visual reference | `b3e808dc13e672393d07d76d81b5cb3f7bed2806` |
 
 Chromium DEPS pins the dependency/tool downloads. depot_tools self-update is
 disabled. `args.gn` fixes the release-like x64 build configuration without
@@ -92,7 +92,7 @@ runner group. This requires organization/billing setup by the owner.
 
 ## Direct build on that machine
 
-From a clean checkout of `chromium-preview`:
+From a checkout of `chromium-native` or `chromium-preview`:
 
 ```powershell
 python chromium/check_builder.py --work-root C:\soulu-build
