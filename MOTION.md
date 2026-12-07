@@ -1,8 +1,5 @@
 # Soulu motion language — Beta 1.0.50
 
-Motion explains structural changes. The existing CEF engine, Settings card home,
-settings transaction, backend and native overlay are retained.
-
 ## Architecture
 
 Before this change, the tab panel had a generic CSS transition, but navigation
@@ -15,10 +12,6 @@ its Web Animations and removes its visual layers on completion or interruption.
 The latest navigation intent takes effect immediately; a second transition first
 settles the previous destination. Resize, page teardown, search, theme edits,
 profile changes and close settle temporary layers. There is no new UI framework.
-
-`ui/motion.css` owns web timing/easing tokens read by `ui/motion.js`; native
-`cef/soulu/motion.h` supplies equivalent timing and ease-out for the existing
-overlay. Keep these small cross-runtime token sets synchronized.
 
 | Class | Duration | Easing |
 | --- | --- | --- |
@@ -66,21 +59,7 @@ temporary visibility suppression ends, unless the user has focused another
 control. The section retains the existing meaningful content focus target.
 Native button Enter/Space activation uses the same category handler.
 
-Search and programmatic/deep-link section opens use a section reveal without a
-fabricated source. Offscreen cards do not supply a visible source. Bounds stay
-inside one CEF document in CSS pixels; no native/DIP coordinate conversion enters
-the shared-element calculation. Resize cancels rather than retaining stale bounds.
-Reduced motion omits the spatial morph and uses a brief opacity transition.
-
 ## Verification and limits
-
-`scripts/test-cef-motion.py` executes against the real Windows executable and
-records each category's forward/reverse destination, focus, visual-only layers,
-search/deep links, keyboard activation, rapid input, native resize/maximize,
-themes, five emulated device scales, reduced motion, thirty sidebar cycles per
-layout, stable webpage dimensions, repeated rAF pacing and post-GC retained heap.
-The existing backend, overlay, native layout and other regression suites remain
-mandatory. Evidence is attached to the Windows workflow.
 
 Device-scale emulation is not physical OS DPI/multi-monitor verification.
 Cloud rAF and CPU/GPU diagnostics are not a hardware performance benchmark.

@@ -1,13 +1,13 @@
-name: Soulu Chromium source port
+name: Sonect Chromium source checks
 on:
   push:
-    branches: [chromium-preview]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 concurrency:
-  group: soulu-chromium-preview
+  group: sonect-chromium-main
   cancel-in-progress: false
 
 jobs:
@@ -54,13 +54,13 @@ jobs:
     needs: source-windows
     # No default label: never silently purchase a larger runner or queue on an
     # unknown self-hosted machine. Owner config selects an existing builder.
-    if: ${{ github.ref == 'refs/heads/chromium-preview' && vars.SOULU_CHROMIUM_RUNNER != '' }}
+    if: ${{ github.ref == 'refs/heads/main' && vars.SOULU_CHROMIUM_RUNNER != '' }}
     runs-on: ${{ fromJSON(vars.SOULU_CHROMIUM_RUNNER || '["self-hosted","Windows","X64","soulu-chromium"]') }}
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: chromium-preview
+          ref: main
           persist-credentials: false
       - name: Verify exact source commit
         shell: pwsh

@@ -1,9 +1,5 @@
 # Soulu identity and installer
 
-The supplied October 18 icon and three-panel installer concept are the visual references.
-This change is confined to identity, installer rendering and their build/verification
-chain. Browser pages, navigation, storage and CEF are not redesigned.
-
 ## Production assets
 
 `ui/branding/soulu-master.svg` is the newly drawn, editable vector source. Three blue petal regions with a dark central overlap use smooth fills without a background, stroke, external

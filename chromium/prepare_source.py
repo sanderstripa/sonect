@@ -70,8 +70,6 @@ def plan(source):
     settings = assets["settings.js"].decode()
     settings = replace_once(settings, "{id:'updates',ru:'Обновления',en:'Updates'",
         "{id:'updates',ru:'О Sonect',en:'About Sonect'")
-    settings = replace_once(settings, "Версии Sonect, CEF и Chromium.", "Версии Sonect и Chromium.")
-    settings = replace_once(settings, "Sonect, CEF, and Chromium versions.", "Sonect and Chromium versions.")
     settings = replace_once(settings, "tags:'cef chromium версия version'", "tags:'chromium версия version'")
     settings = replace_once(settings, ",['CEF',state.update?.cef]", "")
     settings = replace_once(settings, "const host=el('div',undefined,'extensions-surface');host.id='extensionsSurface';n.append(host);",

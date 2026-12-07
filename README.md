@@ -1,108 +1,75 @@
-<p align="center">
-  <img src="ui/soulu-icon.png" width="150" alt="Soulu">
+﻿<p align="center">
+  <img src="ui/sonect-icon.png" width="150" alt="Sonect">
 </p>
 
-<h1 align="center">Soulu</h1>
+<h1 align="center">Sonect</h1>
 
 <p align="center">
-  A Windows browser with its own interface, built-in VPN,
+  A Windows browser on native Chromium with its own interface, built-in VPN,
   and a focus on compactness, privacy, and user control.
 </p>
 
 ---
 
-## Soulu
+## About
 
-Soulu is an experimental browser for Windows built on Chromium and CEF.
+Sonect is an experimental browser for Windows. It is built on **native Chromium**
+(currently 156.0.8078.48): the Sonect interface runs as a trusted WebUI surface
+inside Chromium's own browser window, and a small native layer connects it to
+tabs, profiles, history, bookmarks, settings and Windows integration.
 
-The project grew from the idea of creating a browser where the interface does not take up half of the screen, settings are located where you expect to find them, and VPN is part of the browser itself without interfering with the Windows system proxy.
+The idea: an interface that does not take up half of the screen, settings where
+you expect them, and a VPN that is part of the browser and does not change the
+Windows system proxy.
 
-Soulu is currently in the Beta stage and is actively evolving.
+Sonect is in the Preview stage and is actively evolving.
 
-## What already works
+## What it includes
 
-### Custom interface
+- **Compact interface.** Tabs, address bar and the main actions share one
+  top bar. Two layouts: *Main* (the second tab row appears with the second tab)
+  and *Compact* (a single row). Light and dark themes and a frosted (matte)
+  toolbar are supported.
+- **Tab overview, bookmarks sidebar, Home page** with weather and search.
+- **Profiles** with separate cookies, cache, sessions and site data, plus an
+  incognito mode.
+- **Built-in VPN** (Xray and Sudoku configurations) that works inside Sonect
+  and does not touch the Windows system proxy.
+- **Address bar** that combines URL input and search, with suggestions from
+  history, bookmarks and open tabs.
+- **Own ad blocker** (Rust engine, bundled filter lists).
+- **Import** from Chrome, Edge and Chromium profiles (bookmarks, history and
+  more; see [BROWSER_IMPORT.md](BROWSER_IMPORT.md)).
+- **Offline voice search on Home.**
 
-Soulu uses a compact top bar where tabs, the address bar, and the main actions are combined into a single space.
-
-Two interface modes are available:
-
-**Main** — the expanding toolbar: the tab row appears with the second tab.
-
-**Compact** — the single-row toolbar.
-
-Light and dark themes are supported, as well as Windows-style frosted transparency.
-
-### Chromium + CEF
-
-The browser uses Chromium through Chromium Embedded Framework (CEF), while the native Soulu shell handles the window, interface, and Windows integration.
-
-Soulu Beta 1.0.73 uses stable CEF 156.0.14 / Chromium 156.0.8078.48.
-See [CEF_UPGRADE.md](CEF_UPGRADE.md) for dependency provenance, runtime checks
-and the mandatory release gates.
-
-### Profiles
-
-Soulu supports separate profiles with independent:
-
-- cookies;
-- cache;
-- web sessions;
-- local site data.
-
-An incognito mode is also available.
-
-### Start page
-
-You can keep the new tab page blank or specify your own URL that Soulu will open on startup.
-
-### VPN
-
-Soulu includes its own built-in VPN layer.
-
-Xray and Sudoku configurations are supported.
-
-The VPN works inside Soulu and does not change the Windows system proxy settings.
-
-### Address bar
-
-The address bar combines URL input and search, and uses suggestions from history, bookmarks, open tabs, and the search engine.
-
-### History and browsing data
-
-Use **History** in the top-toolbar context menu or **Ctrl+H** to search and filter
-profile history, open visits and delete entries. **Ctrl+Shift+Delete** opens the
-clearing dialog. History supports six time ranges; cookies/site data and cache
-are explicitly cleared for all time. Private visits are never recorded.
-See [HISTORY.md](HISTORY.md) for backend details and limitations.
-
-### Native menus and local translation
-
-Browser menus share Soulu's native Onest menu surface, including web-page,
-link, image, media, editing, tab, bookmark and toolbar menus. It follows the
-browser theme, supports nested menus and keyboard navigation, and exposes
-labels and states to Windows accessibility services.
-
-Choose **Translate to Russian** in a page menu or use the translation button
-on a foreign-language page. Soulu Translate processes visible page text locally
-in a Bergamot WASM worker. The first use downloads the required Mozilla model;
-verified models are cached for offline use after a browser restart. Supported
-routes are English → Russian, Russian → English and German → English, with
-German → Russian through English. Unsupported routes are reported explicitly.
-
-**Show original** restores text without reloading. Form values, editable text
-and code are excluded. Always/never rules are saved per profile; private-tab
-rules are discarded when that private tab closes. Only model files are fetched
-from Mozilla's public model bucket; page text is not sent to a translation API.
-See [MENU_TRANSLATE.md](MENU_TRANSLATE.md) for architecture, provenance,
-limitations and verification commands.
+This is a Preview. The VPN, the ad blocker and voice search have had only
+limited testing in the native Chromium build; see the known limitations in
+[chromium/README.md](chromium/README.md).
 
 ## Download
 
-The latest version is always available in the **Releases** section.
+Installers are published in the **Releases** section of this repository, with a
+SHA-256 checksum next to each installer.
+
+## Build from source
+
+The browser is built from a pinned Chromium revision plus the overlay in
+[`chromium/`](chromium/). See [chromium/README.md](chromium/README.md) for how
+the overlay works and [chromium/BUILDING.md](chromium/BUILDING.md) for the
+build and installer procedure.
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `chromium/` | Native Chromium overlay: source patcher, native handlers, WebUI bridge, build and installer scripts, tests |
+| `ui/` | Sonect interface (HTML, CSS, JS), fonts, branding, third-party scripts |
+| `vpn/` | VPN helper and native host |
+| `cef/soulu/adblock/` | Ad-blocking engine (Rust) and filter lists. The folder name is historical; it is used by the Chromium build |
+| `installer/` | Installer assets and typography metrics |
+| `scripts/` | Branding, typography, VPN component and runtime preparation scripts |
 
 ---
 
-Soulu is under active development.
-
-Some Beta features may change as the project evolves.
+Sonect is under active development. Some Preview features may change as the
+project evolves.

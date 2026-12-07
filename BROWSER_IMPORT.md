@@ -1,10 +1,5 @@
 # Browser Import 2.0
 
-The compact interface preview was approved by the owner. Native validation and the general regression suite passed. Final main packaging
-and publication remain subject to the acceptance gates described below.
-Baseline: `d290070a2f5a0e4954b9d031a9898ac0f4d926ca`, published release
-`beta-1.0.58`. CEF 154.0.33 / Chromium 154.0.8037.94 are unchanged.
-
 ## Compact UI revision
 
 The Comet references are used for interaction structure only. Import now opens a
@@ -15,13 +10,6 @@ custom profile-folder selection are options in the same dropdown. Browser profil
 are probed only after an explicit source selection. A stale probe cannot replace
 the latest selected source. Source/target selections are locked during execution
 and remain visible in the compact result.
-
-To defaults to the current Soulu profile. New Soulu profile reveals an inline name
-field; clicking Import creates it through the existing CreateProfile mechanism
-without changing the active profile or opening tabs. The import-specific handler
-defers catalog persistence until it can write atomically with WriteJson and rejects
-a stale/unreadable catalog. A creation failure prevents the import from starting.
-Native profile creation is covered by the isolated CEF integration check.
 
 Available categories use 16px square checkboxes. Browser sources show bookmarks,
 history, passwords, autofill and tabs, with concise reasons for unavailable items.
@@ -141,31 +129,6 @@ credential or profile mutations are guarded across the current browser windows.
 
 Completed local checks on the newly compiled Windows runtime:
 
-- 48 native adapter checks: nine discovery layouts, profile names, hierarchy,
-  duplicate prevention, isolation, both history epochs, CSV validation, direct
-  DPAPI credentials, encrypted autofill, payment exclusion, SNSS/JSONLZ4 parsing,
-  private/closed tab exclusion, cancellation and unchanged source files.
-- 23 real CEF integration checks: all five categories, inline profile creation,
-  source locks, duplicate prevention, encrypted destination storage, refusal of
-  failed writes, actual native-menu form/password filling, compact dialog without
-  scrolling, restart persistence, cancellation and incognito rejection.
-- 10 native file-path checks: Windows HTML/CSV/folder pickers and cancellation,
-  actual HTML bookmarks and tab URLs, CSV consent/password transfer, repeat
-  deduplication and portable-profile import. CSV secrets never cross the renderer.
-- An isolated profile created by installed Chrome 154.0.8037.98 imported actual
-  History/Web Data/SNSS files successfully; repeated imports added nothing and
-  the original fixture was unchanged. All records were synthetic.
-- Native Settings overlay lifecycle checks, including animation, preserved live
-  page state, focus restoration, repeated open/close cycles and Reader state.
-- 45 labeled synthetic UI/parser checks, 11 isolated field-expression checks,
-  and canonical typography/font checks. UI previews are not native import proof.
-
-The complete validation run [37761240394](https://github.com/sanderstripa/soulu/actions/runs/37761240394)
-passed on validation commit `946f6bf292289f8e75bf446e9183612007e1cda7`.
-The CI workflow repeats adapter, CEF and file-path checks before the broader
-regression suite. Final main packaging and publication remain conditional on
-successful required checks and the repository's acceptance gates.
-
 Compatibility with every current version of Edge, Brave, Opera, Opera GX, Vivaldi,
 Yandex, Chromium and Firefox has not been independently exercised using each
 vendor's running browser. Discovery and format adapters have synthetic coverage;
@@ -175,23 +138,10 @@ acceptance must not be inferred from synthetic fixtures.
 
 Run native checks with a newly built Soulu executable:
 
-```text
-python scripts/test-browser-import-native.py PATH_TO_NEW_SOULU_EXE REPORT_JSON
-python scripts/test-cef-browser-import.py PATH_TO_NEW_SOULU_EXE REPORT_JSON
-python scripts/test-cef-browser-import-files.py PATH_TO_NEW_SOULU_EXE REPORT_JSON
-```
-
 Schema references: [Mozilla Places](https://firefox-source-docs.mozilla.org/browser/places/index.html),
 [Firefox history](https://firefox-source-docs.mozilla.org/browser/places/History.html),
 [Chromium history types](https://chromium.googlesource.com/chromium/src/+/d9a8fa43a45782b61c2537577bb1d308ec27732a/components/history/core/browser/history_types.h).
 
-
-Additional primary references: [Firefox Chrome migration](https://searchfox.org/firefox-main/source/browser/components/migration/ChromeProfileMigrator.sys.mjs),
-[Chromium address schema](https://raw.githubusercontent.com/chromium/chromium/main/components/autofill/core/browser/webdata/addresses/address_autofill_table.cc),
-[Chromium persisted field types](https://raw.githubusercontent.com/chromium/chromium/main/components/autofill/core/browser/field_types.h),
-[Chromium session commands](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/components/sessions/core/session_service_commands.cc),
-[Chromium session file versions](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/components/sessions/core/command_storage_backend.cc),
-[Firefox session paths](https://raw.githubusercontent.com/mozilla/gecko-dev/master/browser/components/sessionstore/SessionFile.sys.mjs).
 
 ## 1.0.70 discovery and live source fixes
 

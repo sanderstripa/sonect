@@ -43,12 +43,6 @@ Bundled directly in the executable, so a new installation works offline:
 | EasyPrivacy | https://easylist.to/easylist/easyprivacy.txt | 202610040711 |
 | RU AdList | https://easylist-downloads.adblockplus.org/ruadlist.txt | 202610040712 |
 
-Bundled date: 4 October 2026. Rules are initialized before CefInitialize can
-open the first web page. Lists are shared, while settings stay profile scoped.
-Cache: `%LOCALAPPDATA%\Soulu\User Data\AdBlock\filters-v1.json`.
-It contains all three raw lists, schema, successful update timestamp and a
-SHA-256 integrity digest covering length-prefixed list contents.
-
 A background thread checks hourly, updating when the last successful update
 is at least 24 hours old. HTTPS-only downloads use 10-second connection and
 30-second request timeouts. Redirects are rejected, including HTTP redirects;
@@ -65,38 +59,6 @@ result retains the last working engine/cache and records an update error.
 Corrupt cache falls back to the bundled lists, without crashing or claiming
 zero-rule protection. Missing cache is an ordinary first-install condition.
 No visited domains, filter hits or browsing data are sent to Soulu servers.
-
-## CEF integration and settings
-
-Content BrowserClient::GetResourceRequestHandler includes subresources and
-iframe navigations. OnBeforeResourceLoad matches synchronously on the CEF IO
-thread and returns RV_CANCEL before resource transfer. OnResourceRedirect
-checks the redirected target before it is followed; blocked targets become an
-HTTP-to-data redirect Chromium refuses before contacting the destination.
-User-initiated top-level navigation and downloads are excluded deliberately.
-Browserless Service Worker traffic has a separate profile-owned request-context
-hook using its initiating origin and the same engine/settings.
-
-Types: script/worker scripts, image/favicon, stylesheet, font, media, iframe,
-XHR/fetch, ping and other CEF resources. Document matching is supported by the
-engine, while top-level user navigation is exempt in the browser adapter.
-CEF does not provide a dedicated WebSocket resource type here; WebSocket
-handshake blocking is not claimed. Service Worker responses served entirely
-from their own CacheStorage do not perform a network request to intercept.
-
-The top-level policy URL is a locked BrowserClient snapshot updated from UI
-navigation/address events, not mutable tab state read from the IO thread.
-Subresource rule conditions use the initiating frame URL. Policy remains that
-of the top-level site. All content tabs/popups share the process-wide engine.
-Internal file/UI pages and local Reader UI are not filtered.
-
-Global/default and host overrides use the existing SitePolicy model, stored in
-each profile's `soulu-site-rules.json`. Explicit site ON can override global OFF.
-Settings mutations apply immediately to new requests and refresh cosmetic
-styles in existing frames. Site Info changes also reload the page without HTTP
-cache to remove already loaded advertisements. Incognito starts with a copy of
-the active profile's policy, keeps mutations only in memory, and discards them
-when its final tab closes. Its context owns the temporary policy safely.
 
 ## Cosmetic filtering and diagnostics
 
@@ -125,26 +87,3 @@ process, are capped at 200 per document and include timestamp/site/type/URL/rule
 They contain no headers, cookies, Authorization, request bodies or passwords.
 Site Info displays readiness and its real blocked count without a redesign.
 
-## Verification
-
-Engine tests exercise rule matching, eTLD+1, resource types, exceptions, wildcard
-separator semantics, cosmetics, valid/corrupt cache and atomic live replacement.
-`scripts/test-cef-adblock.py` runs actual CEF with deterministic resources. It
-asserts that cancelled script/image/iframe/fetch/redirect requests never reached
-the HTTP fixture server; normal resources and exception rules do reach it.
-It additionally tests official EasyList, cosmetics/CSP/SPA, OFF/ON, per-site,
-profile isolation, incognito, restart and offline corrupt-cache fallback.
-`scripts/test-cef-adblock-live-update.py` holds an HTTPS CONNECT tunnel until a
-real CEF content page is active, then verifies the official update and continued
-blocking of new requests. TLS remains end to end; no certificate is installed.
-The fixture-rule path/update suppression is accessible only in an explicitly
-gated diagnostic process; no fixture domains are hardcoded in production rules.
-
-`scripts/test-cef-adblock-public.py` captures OFF/ON network events, actual
-runtime counters, DOM/cosmetic observations and screenshots of E1, Lenta, RIA,
-The Guardian and the requested normal sites. An opened public login page is
-not proof of authenticated session persistence; real account/VPN manual release
-gates must remain satisfied before publication.
-
-CEF stays 154.0.33+ga03e714; Chromium stays 154.0.8037.94.
-Compilation alone and synthetic fixtures alone are insufficient acceptance.

@@ -26,8 +26,3 @@ Legacy migration and templates are preserved. Incognito Settings edits the ordin
 
 Search indexes bilingual labels, descriptions, group names and synonyms. Results open the canonical section and highlight its control. Ctrl+F focuses search; Escape/Ctrl+W closes; Alt+Left returns Home; keyboard focus stays inside the active surface/dialog.
 
-## Verification
-
-Settings acceptance covers real CEF controls, disk writes, invalid input, writer recovery, restart/migration, languages/DPI, profiles and incognito. Native overlay acceptance covers ownership/focus, backdrop blocking, live background page/media, subviews, resize and close/reopen. Motion, typography, storage, Home, toolbar and broader browser suites remain in Windows CI. Preview helpers live outside the repository and are never shipped.
-
-CEF 154.0.33 / Chromium 154.0.8037.94 remain pinned.
