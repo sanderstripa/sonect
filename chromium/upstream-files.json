@@ -201,5 +201,6 @@
   "chrome/app/theme/chromium/product_logo_256.png": "e14120fdefb8eb455f44eac572f34bda75c32c9404e5c3745d44793dae217331",
   "chrome/app/theme/chromium/product_logo.svg": "8d258980e03725a15d842cce436f566ec9de945f9c306b547325458ac1efd900",
   "chrome/app/theme/chromium/product_logo_animation.svg": "922e5b03fb434b8d831bdac07c3fbd755bdc0c7fd6efeebdb95735af1120ad1f",
-  "chrome/browser/ui/views/permissions/permission_prompt_factory.cc": "ad517e6807976e1036531015b139071cdf88a2a17d6aa9bbe2c2d7a015d5fac9"
+  "chrome/browser/ui/views/permissions/permission_prompt_factory.cc": "ad517e6807976e1036531015b139071cdf88a2a17d6aa9bbe2c2d7a015d5fac9",
+  "testing/variations/fieldtrial_testing_config.json": "07a5f2e4714fb858ce69e8a95e2d8acd5a3409a7760ea0d0ad9724ec67a31960"
 }

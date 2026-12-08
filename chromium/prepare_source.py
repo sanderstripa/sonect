@@ -819,12 +819,12 @@ void ProxyConfigMonitor::SetSonectProxyConfig(
            + base64.b64encode(icon(256)).decode() + '"/></svg>\n').encode()
     writes[theme + "chromium/product_logo.svg"] = svg
     writes[theme + "chromium/product_logo_animation.svg"] = svg
-    _sonect_fixes_1089(writes)
+    _sonect_fixes_1089(writes, originals)
     _sonect_branding(source, originals, writes)
     return writes
 
 
-def _sonect_fixes_1089(writes):
+def _sonect_fixes_1089(writes, originals):
     """Oki 2026-12-09, fixes-1.0.89 (Sander's list items 1 and 6)."""
     native_dir = "chrome/browser/ui/webui_browser/"
     # 1. Window size/position: Webium never named its placement pref and the
@@ -849,6 +849,18 @@ def _sonect_fixes_1089(writes):
         '  widget_->SetNativeWindowProperty(Profile::kProfileKey,\n'
         '                                   browser_->GetProfile());\n')
     writes[name] = text.encode()
+    # 10. Chromium's "Omnibox Everywhere" (tray icon "Search with Sonect",
+    # global hotkey, Start-menu shortcut and Run-at-startup entry) is enabled
+    # in non-official builds only by the field-trial testing config. Drop that
+    # one study so the feature keeps its upstream DISABLED default.
+    name = "testing/variations/fieldtrial_testing_config.json"
+    text = originals[name]
+    start = text.index('    "OmniboxEverywhere": [\n')
+    end = text.index('    "OmniboxFuseboxAsyncInflation": [\n')
+    study = text[start:end]
+    if text.count('"OmniboxEverywhere"') != 2 or study.count('"OmniboxEverywhere"') != 2:
+        raise ValueError("Unexpected OmniboxEverywhere field trial layout")
+    writes[name] = (text[:start] + text[end:]).encode()
     # 6. Local translation: the Bergamot worker is a blob: URL (Trusted Types
     # and worker-src) and compiles WebAssembly (script-src), all blocked by the
     # WebUI header CSP. Allow exactly that worker URL and wasm, nothing else.
