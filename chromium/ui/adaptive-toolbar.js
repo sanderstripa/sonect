@@ -70,7 +70,12 @@
     target = next;
     body.dataset.adaptiveExpanded = String(next === 1);
     row.setAttribute('aria-hidden', String(next === 0));
-    if (!next && row.contains(document.activeElement)) address.focus({preventScroll: true});
+    // Keep keyboard focus out of the collapsing row, but a mouse click (e.g. closing
+    // a background tab) must not select the address and open suggestions.
+    if (!next && row.contains(document.activeElement)) {
+      if (document.activeElement.matches(':focus-visible')) address.focus({preventScroll: true});
+      else document.activeElement.blur();
+    }
     if (immediate) {
       settle(next);
       return;
