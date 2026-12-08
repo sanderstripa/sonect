@@ -175,3 +175,5 @@ body[data-native-caption-hover=true] .browser-toolbar :is(#compactWindowMaximize
 .classic-toolbar .classic-tab:not(.pinned),.classic-toolbar .tabs-zone.is-compressed .classic-tab.pinned.active{padding-right:3px}
 .classic-toolbar .icons-only .classic-tab:not(.active){padding-right:0}
 body[data-layout=adaptive] .classic-toolbar .classic-tab:not(.pinned) .tab-action.tab-action{right:3px}
+/* 1.0.89: classic layout, bookmarks bar above the tabs sits under the caption row. */
+body[data-bookmarks-bar=true][data-layout=classic][data-bookmarks-position=above] .bookmarks-bar{top:var(--geometry-classic-caption)}
