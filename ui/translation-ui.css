@@ -13,3 +13,5 @@
 .sonect-translation .sonect-translation-icon{display:grid;place-items:center;width:30px;height:30px;padding:0;margin:0;border-radius:50%;background:transparent;font:var(--type-compactControl);font-size:18px;line-height:1}
 .sonect-translation .sonect-translation-icon:hover{background:var(--soft)}
 .sonect-translation .sonect-translation-primary{margin:0;background:var(--blue-soft,var(--soft))}
+/* 1.0.89: language label above its dropdown with a gap. */
+.sonect-translation label:has(select){display:grid;gap:6px;margin:0 0 12px}.sonect-translation label:has(select) select{margin:0}
