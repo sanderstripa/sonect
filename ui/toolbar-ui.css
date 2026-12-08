@@ -170,3 +170,8 @@ body[data-native-caption-hover=true] .browser-toolbar :is(#compactWindowMaximize
     transition: none;
   }
 }
+/* 1.0.89: close-button hover circle sits inside the tab, concentric with its rounded end. */
+.classic-toolbar .classic-tab:not(.pinned) .tab-action{flex:0 0 22px;width:22px;min-width:22px;height:22px;min-height:22px}
+.classic-toolbar .classic-tab:not(.pinned),.classic-toolbar .tabs-zone.is-compressed .classic-tab.pinned.active{padding-right:3px}
+.classic-toolbar .icons-only .classic-tab:not(.active){padding-right:0}
+body[data-layout=adaptive] .classic-toolbar .classic-tab:not(.pinned) .tab-action.tab-action{right:3px}

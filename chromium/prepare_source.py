@@ -276,7 +276,7 @@ def plan(source):
     assets["site-reader.js"] = site_reader.encode()
     renderer = replace_once(assets["renderer.js"].decode(),
         'data-url="${esc(x.url)}">${fav(x)}<span>',
-        'data-url="${esc(x.url)}"${x.source==="tab"?` data-tab-id="${Number(x.tabId)}"`:""}>${fav(x)}<span>')
+        'data-url="${esc(x.url)}"${x.source==="tab"?` data-tab-id="${Number(x.tabId)}"`:""}>${fav(x)||(/^https?:/.test(x.url||"")?`<img class="favicon" src="chrome://favicon2/?size=16&amp;scaleFactor=2x&amp;allowGoogleServerFallback=0&amp;pageUrl=${encodeURIComponent(x.url)}" alt="">`:"")}<span>')
     renderer = replace_once(renderer, 'window.browserShell.navigate(b.dataset.url);hideSuggestions(box);',
         'if(b.dataset.tabId)window.browserShell.switchTab(Number(b.dataset.tabId));'
         'else window.browserShell.navigate(b.dataset.url);hideSuggestions(box);')
@@ -819,8 +819,56 @@ void ProxyConfigMonitor::SetSonectProxyConfig(
            + base64.b64encode(icon(256)).decode() + '"/></svg>\n').encode()
     writes[theme + "chromium/product_logo.svg"] = svg
     writes[theme + "chromium/product_logo_animation.svg"] = svg
+    _sonect_fixes_1089(writes)
     _sonect_branding(source, originals, writes)
     return writes
+
+
+def _sonect_fixes_1089(writes):
+    """Oki 2026-12-09, fixes-1.0.89 (Sander's list items 1 and 6)."""
+    native_dir = "chrome/browser/ui/webui_browser/"
+    # 1. Window size/position: Webium never named its placement pref and the
+    # widget had no profile, so ChromeViewsDelegate never wrote
+    # browser.window_placement and WindowSizer had nothing to restore.
+    name = native_dir + "webui_browser_window.cc"
+    text = writes[name].decode()
+    text = replace_once(text,
+        '  std::u16string GetWindowTitle() const override;\n',
+        '  std::u16string GetWindowTitle() const override;\n'
+        '  std::string GetWindowName() const override;\n')
+    text = replace_once(text,
+        'std::u16string WebUIBrowserWindow::WidgetDelegate::GetWindowTitle() const {\n',
+        'std::string WebUIBrowserWindow::WidgetDelegate::GetWindowName() const {\n'
+        '  return chrome::GetWindowName(browser_window_->browser());\n'
+        '}\n\n'
+        'std::u16string WebUIBrowserWindow::WidgetDelegate::GetWindowTitle() const {\n')
+    text = replace_once(text,
+        '  widget_->SetNativeWindowProperty(kWebUIBrowserWindowKey, this);\n',
+        '  widget_->SetNativeWindowProperty(kWebUIBrowserWindowKey, this);\n'
+        '  // Sonect: placement prefs live in the profile, as for BrowserView.\n'
+        '  widget_->SetNativeWindowProperty(Profile::kProfileKey,\n'
+        '                                   browser_->GetProfile());\n')
+    writes[name] = text.encode()
+    # 6. Local translation: the Bergamot worker is a blob: URL (Trusted Types
+    # and worker-src) and compiles WebAssembly (script-src), all blocked by the
+    # WebUI header CSP. Allow exactly that worker URL and wasm, nothing else.
+    name = native_dir + "webui_browser_ui.cc"
+    text = replace_once(writes[name].decode(), '" sonect-script;"}));\n',
+        '" sonect-script sonect-worker;"}));\n'
+        '  source->OverrideContentSecurityPolicy(\n'
+        '      network::mojom::CSPDirectiveName::ScriptSrc,\n'
+        '      "script-src chrome://resources chrome://webui-test \'self\' \'wasm-unsafe-eval\';");\n'
+        '  source->OverrideContentSecurityPolicy(\n'
+        '      network::mojom::CSPDirectiveName::WorkerSrc, "worker-src \'self\' blob:;");\n')
+    writes[name] = text.encode()
+    runtime = [n for n in writes if n.endswith("/soulu/third_party/bergamot-runtime.js")]
+    if len(runtime) != 1:
+        raise ValueError("Bergamot runtime asset not found")
+    writes[runtime[0]] = replace_once(writes[runtime[0]].decode(),
+        'const worker = new Worker(workerURL);',
+        "const worker = new Worker((self.sonectWorkerPolicy??=trustedTypes.createPolicy('sonect-worker',"
+        "{createScriptURL:u=>{if(u!==workerURL)throw new TypeError('Blocked worker URL');return u;}}))"
+        ".createScriptURL(workerURL));").encode()
 
 
 def _sonect_branding(source, originals, writes):

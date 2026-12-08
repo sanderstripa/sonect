@@ -123,7 +123,7 @@
         : '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2a9 9 0 0 1 0 12 9 9 0 0 1 0-12z"/></svg>';
     }
     if(row.type==='folder')return n;
-    let source=row.favicon;try{if(!gecko&&!source&&/^https?:/.test(row.url))source=new URL('/favicon.ico',row.url).href;}catch{}
+    let source=row.favicon;if(!source&&/^https?:/.test(row.url||''))source='chrome://favicon2/?size=16&scaleFactor=2x&allowGoogleServerFallback=0&pageUrl='+encodeURIComponent(row.url);
     if(source){const im=el('img');im.src=source;im.alt='';im.referrerPolicy='no-referrer';im.onerror=()=>im.remove();n.append(im);}
     return n;
   }
@@ -206,9 +206,10 @@
     add('Удалить','Delete',async()=>{
       const ids=descendants(row.id);
       if(row.type==='folder'&&ids.size>1){
-        const accepted=gecko&&window.sonectConfirmBookmarkDelete
+        // window.confirm() returns false at once in the browser shell; ask with a native menu.
+        const accepted=window.sonectConfirmBookmarkDelete
           ? await window.sonectConfirmBookmarkDelete(row.title)
-          : confirm(en?'Delete folder and its bookmarks?':'Удалить папку со всеми закладками?');
+          : await api.showMenu([{command:1,label:en?`Delete folder and ${ids.size-1} item(s)`:`Удалить папку и всё содержимое (${ids.size-1})`},{command:2,label:en?'Cancel':'Отмена'}],event.clientX||rect?.left||0,event.clientY||rect?.bottom||0,keyboard)===1;
         if(!accepted)return;
       }
       return gecko?change({kind:'remove',id:row.id}):persist(rows.filter(r=>!ids.has(r.id)));

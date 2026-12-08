@@ -9,9 +9,10 @@
   const key=s=>`${s.tabId}:${s.generation}:${s.url}`;
   const status=element('p');status.setAttribute('role','status');
   const languages={en:{ru:'Английский',en:'English'},ru:{ru:'Русский',en:'Russian'},de:{ru:'Немецкий',en:'German'}};
-  function position(){const icon=document.querySelector('.sonect-translate-button');const rect=icon?.getBoundingClientRect();const css=getComputedStyle(document.documentElement);const chrome=state.fullscreen?0:state.settings?.layout==='adaptive'?parseFloat(getComputedStyle(document.body).getPropertyValue('--chrome-height')):parseFloat(css.getPropertyValue(['classic','adaptive'].includes(state.settings?.layout)?'--geometry-classic-toolbar':'--geometry-main-toolbar'));const top=Math.max(8,Math.min((rect?.bottom||chrome)+8,innerHeight-120));panel.style.top=top+'px';panel.style.maxHeight=Math.max(100,innerHeight-top-12)+'px';}
+  function position(){const icon=document.querySelector('.sonect-translate-button');const rect=icon?.getBoundingClientRect();const css=getComputedStyle(document.documentElement);const chrome=state.fullscreen?0:state.settings?.layout==='adaptive'?parseFloat(getComputedStyle(document.body).getPropertyValue('--chrome-height')):parseFloat(css.getPropertyValue(['classic','adaptive'].includes(state.settings?.layout)?'--geometry-classic-toolbar':'--geometry-main-toolbar'));const top=Math.max(8,Math.min((rect?.bottom||chrome)+8,innerHeight-120));panel.style.top=top+'px';const width=panel.offsetWidth||340;panel.style.right='auto';panel.style.left=Math.round(rect&&rect.width?Math.max(8,Math.min(innerWidth-width-8,rect.left+rect.width/2-width/2)):Math.max(8,innerWidth-width-20))+'px';panel.style.maxHeight=Math.max(100,innerHeight-top-12)+'px';}
   window.addEventListener('resize',position);
   function close(){panel.hidden=true;api.setPopover(false,'translation');api.setSuggestionsHeight(0);document.querySelector('.sonect-translate-button')?.focus();}
+  function iconButton(glyph,label,action){const b=button(glyph,action);b.className='sonect-translation-icon';b.title=label;b.setAttribute('aria-label',label);return b;}
   function button(text,action){const b=element('button',text);b.type='button';b.onclick=()=>Promise.resolve().then(action).catch(error=>status.textContent=tr(error.message==='unsupported'?'unsupported':'error'));return b;}
   function select(value){const s=element('select');if(value&&!languages[value]){const o=element('option',value);o.value=value;s.append(o);}for(const lang of Object.keys(languages)){const o=element('option',languages[lang][state.settings?.language==='en'?'en':'ru']);o.value=lang;s.append(o);}s.value=value;return s;}
   async function preference(patch){prefs=await api.translation('preferences',{...site,...patch});const detected=probes.get(`${site.tabId}:${site.generation}:${site.url}`);if(detected&&typeof detected==='object'){detected.target=prefs.target;detected.never=(prefs.never||[]).includes(site.origin);}updateIcon();}
@@ -49,18 +50,18 @@
     if(ticket!==revision)return;
     const probe=await api.translation('probe',site);const source=jobs.get(key(site))?.from||service.detect(probe.sample,probe.lang);
     prefs=await api.translation('preferences',site);if(ticket!==revision)return;
-    panel.classList.remove("sonect-qr");panel.replaceChildren(element('h2',tr('title')));
+    panel.classList.remove("sonect-qr");const head=element('div');head.className='sonect-translation-head';head.append(element('h2',tr('title')),iconButton('×',tr('close'),close));panel.replaceChildren(head);
     const sourceLabel=element('label',tr('source')),from=select(source||'en');sourceLabel.append(from);
     const targetLabel=element('label',tr('target')),to=select(prefs.target||state.settings?.language||'ru');to.querySelector('option[value=de]')?.remove();targetLabel.append(to);
     panel.append(sourceLabel,targetLabel,element('p',tr('local')),status);
-    const translate=button(tr('translate'),async()=>{await preference({target:to.value});await run(site,from.value,to.value);});
-    panel.append(translate,button(tr('original'),()=>restore(jobs.get(key(site)))),button(tr('cancel'),()=>restore(jobs.get(key(site)))));
+    const translate=button(tr('translate'),async()=>{await preference({target:to.value});await run(site,from.value,to.value);});translate.classList.add('sonect-translation-primary');
+    const actions=element('div');actions.className='sonect-translation-actions';actions.append(translate,iconButton('↺',tr('original'),()=>restore(jobs.get(key(site)))));panel.append(actions);
     for(const [name,checked] of [['always',(prefs.always||[]).includes(from.value)],['never',(prefs.never||[]).includes(site.origin)]]){
       const label=element('label'),checkbox=element('input');checkbox.type='checkbox';checkbox.checked=checked;
       checkbox.onchange=()=>preference({[name]:checkbox.checked,source:from.value}).catch(()=>status.textContent=tr('error'));
       label.append(checkbox,document.createTextNode(tr(name)));panel.append(label);
     }
-    panel.append(button(tr('close'),close));panel.hidden=false;position();api.setPopover(true,'translation');api.setSuggestionsHeight(innerHeight);from.focus();
+    panel.hidden=false;position();api.setPopover(true,'translation');api.setSuggestionsHeight(innerHeight);from.focus();
     const job=jobs.get(key(site));activeJob=job||null;status.textContent=job?tr(job.state):'';
   }
   function updateIcon(){

@@ -3055,8 +3055,10 @@ void SouluMessageHandler::Request(const base::ListValue& args) {
       auto& resources = ui::ResourceBundle::GetSharedInstance();
       const auto script = base::StrCat({"(()=>{\n",
           resources.LoadDataResourceString(IDR_WEBUI_BROWSER_SOULU_THIRD_PARTY_READABILITY_JS),
-          "\nreturn ", resources.LoadDataResourceString(IDR_WEBUI_BROWSER_SOULU_READER_EXTRACT_JS),
-          ";})()"});
+          // reader-extract.js starts with a // comment: a bare "return " would
+          // return undefined (ASI), so the article was never detected.
+          "\nreturn (", resources.LoadDataResourceString(IDR_WEBUI_BROWSER_SOULU_READER_EXTRACT_JS),
+          "\n);})()"});
       active->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
           base::UTF8ToUTF16(script),
           base::BindOnce([](base::WeakPtr<SouluMessageHandler> self, base::Value request,

@@ -115,3 +115,5 @@ body[data-address-position=left] .compact-center-cluster{position:static;max-wid
 .compact-drag-space{flex:1 1 auto;min-width:42px;-webkit-app-region:no-drag}
 body[data-layout=classic] .classic-tabs-drag{-webkit-app-region:no-drag}
 @media(max-width:1060px){.compact-center-cluster{max-width:calc(100vw - 230px)}.compact-tab-flow{width:min(var(--compact-flow-width,466px),calc(100vw - 390px));min-width:260px;max-width:520px}.compact-active-tab{flex-basis:360px;width:auto;min-width:190px}}
+/* 1.0.89: rows without an icon (or whose icon failed) keep text in column 2. */
+.suggestion-row>span{grid-column:2}.suggestion-row>em{grid-column:3}
