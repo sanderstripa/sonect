@@ -482,7 +482,7 @@ def plan(source):
     old = '*result = result->Append(install_static::GetChromeInstallSubDirectory());'
     if originals[name].count(old) != 2:
         raise ValueError("Expected both local and roaming product roots")
-    writes[name] = originals[name].replace(old, '*result = result->Append(L"SonectChromium");').encode()
+    writes[name] = originals[name].replace(old, '*result = result->Append(L"Sonect");').encode()
     name = "chrome/browser/prefs/browser_prefs.cc"
     text = replace_once(originals[name],
         '  TRACE_EVENT0("browser", "chrome::RegisterProfilePrefs");',

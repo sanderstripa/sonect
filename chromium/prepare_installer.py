@@ -77,9 +77,9 @@ def prepare(checkout: Path) -> None:
     source = source.replace('core.RemoveOwned(a.dir, "soulu",', 'core.RemoveOwned(a.dir, "sonect-native",')
     source = replace_once(source, "\tif d == profile || strings.HasPrefix(d, profile+string(os.PathSeparator)) {",
                           """\tlegacyProfile := strings.ToLower(filepath.Join(os.Getenv("LOCALAPPDATA"), "Sonect"))
-	legacyInstall := strings.ToLower(filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "Sonect"))
-	if d == legacyInstall || strings.HasPrefix(d, legacyInstall+string(os.PathSeparator)) ||
-		d == legacyProfile || strings.HasPrefix(d, legacyProfile+string(os.PathSeparator)) ||
+	// 1.0.89: Programs/Sonect is now this browser's own folder; the data
+	// folder LOCALAPPDATA/Sonect must never be an install target.
+	if d == legacyProfile || strings.HasPrefix(d, legacyProfile+string(os.PathSeparator)) ||
 		d == profile || strings.HasPrefix(d, profile+string(os.PathSeparator)) {""")
     source = source.replace(f'"DisplayName": "{product_key}"',
                             '"DisplayName": "Sonect " + products.Version("soulu") + " Preview"')
@@ -97,7 +97,7 @@ def prepare(checkout: Path) -> None:
     # profile folder) stay SonectChromium so r2 upgrades in place.
     display = "Sonect Preview"
     source = replace_once(source, '\tdir := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "SonectChromium")',
-                          f'\tdir := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "{display}")')
+                          '\tdir := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "Sonect")')
     source = replace_once(source, "existing SonectChromium installation", f"existing {display} installation")
     source = replace_once(source, '\tif err = core.Shortcuts("SonectChromium", dir,',
         '\t_ = core.Shortcuts("SonectChromium", dir, "Sonect.exe", "ui/sonect-icon.ico", "", false, false)\n'
@@ -126,7 +126,7 @@ def prepare(checkout: Path) -> None:
     text = replace_once(text, '"soulu": "Soulu"', '"soulu": "Soulu", "sonect-native": "SonectChromium"')
     text = replace_once(text, '\tcase "soulu":',
                         '\tcase "sonect-native":\n'
-                        '\t\tprofile = filepath.Join(os.Getenv("LOCALAPPDATA"), "SonectChromium", '
+                        '\t\tprofile = filepath.Join(os.Getenv("LOCALAPPDATA"), "Sonect", '
                         '"User Data", "installer-ci-sentinel.txt")\n\tcase "soulu":')
     writes[file] = text.encode()
 
