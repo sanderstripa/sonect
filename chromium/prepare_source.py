@@ -861,6 +861,15 @@ def _sonect_fixes_1089(writes, originals):
     if text.count('"OmniboxEverywhere"') != 2 or study.count('"OmniboxEverywhere"') != 2:
         raise ValueError("Unexpected OmniboxEverywhere field trial layout")
     writes[name] = (text[:start] + text[end:]).encode()
+    # Chromium's own startup prompts (default-browser modal, then the pin and
+    # PDF infobars chained after it) are not Sonect UI. Settings keeps the
+    # explicit "Default browser" action.
+    name = "chrome/browser/ui/startup/infobar_utils.cc"
+    writes[name] = replace_once(originals[name],
+        '  if (is_first_run == chrome::startup::IsFirstRun::kNo) {\n',
+        '  // Sonect: no Chromium default-browser/pin/PDF prompts at startup.\n'
+        '  if (is_first_run == chrome::startup::IsFirstRun::kNo &&\n'
+        '      startup_command_line.HasSwitch("sonect-chromium-startup-prompts")) {\n').encode()
     # 6. Local translation: the Bergamot worker is a blob: URL (Trusted Types
     # and worker-src) and compiles WebAssembly (script-src), all blocked by the
     # WebUI header CSP. Allow exactly that worker URL and wasm, nothing else.
