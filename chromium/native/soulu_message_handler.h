@@ -33,6 +33,7 @@
 #include "components/reading_list/core/reading_list_model_observer.h"
 #include "content/public/browser/web_ui_message_handler.h"
 #include "content/public/browser/browsing_data_remover.h"
+#include "services/network/public/cpp/simple_url_loader.h"
 #include "ui/shell_dialogs/select_file_dialog.h"
 
 class BrowserWindowInterface;
@@ -143,6 +144,8 @@ class SouluMessageHandler : public content::WebUIMessageHandler,
   void ReadingListModelBeingShutdown(const ReadingListModel*) override;
   void OnOverviewThumbnail(std::string id,
                            ThumbnailImage::CompressedThumbnailData image);
+  void OnTabPreviewThumbnail(std::string id,
+                             ThumbnailImage::CompressedThumbnailData image);
 
   struct OverviewThumbnail {
     scoped_refptr<ThumbnailImage> source;
@@ -168,6 +171,11 @@ class SouluMessageHandler : public content::WebUIMessageHandler,
   std::map<std::string, OverviewThumbnail> overview_thumbnails_;
   base::OneShotTimer overview_thumbnail_timer_;
   base::TimeTicks overview_opened_at_;
+  // Sonect: hover preview of one inactive tab (the images Chromium's tab hover card uses).
+  OverviewThumbnail tab_preview_;
+  std::string tab_preview_id_;
+  std::string tab_preview_title_;
+  std::string tab_preview_host_;
   bool bookmarks_sidebar_visible_ = false;
   bool bookmarks_auto_visible_ = false;
   base::CancelableTaskTracker history_queries_;
@@ -239,6 +247,7 @@ class SouluMessageHandler : public content::WebUIMessageHandler,
   bool import_cancelled_ = false;
   int next_translation_token_ = 0;
   std::vector<std::unique_ptr<SonectTranslationDownload>> translation_loaders_;
+  std::vector<std::unique_ptr<network::SimpleURLLoader>> city_loaders_;
   scoped_refptr<ui::SelectFileDialog> file_dialog_;
   base::Value file_dialog_request_;
   bool exporting_bookmarks_ = false;

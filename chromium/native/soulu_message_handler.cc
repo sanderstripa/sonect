@@ -324,6 +324,21 @@ GURL TranslationModelUrl(std::string_view sha256) {
   return {};
 }
 
+constexpr auto kSonectWeatherCitiesTraffic = net::DefineNetworkTrafficAnnotation(
+    "sonect_weather_cities", R"(
+      semantics {
+        sender: "Sonect weather settings"
+        description: "Suggests city names while the user types a city for the weather widget."
+        trigger: "The user types in the weather city setting."
+        data: "The typed city name and interface language."
+        destination: WEBSITE
+      }
+      policy {
+        cookies_allowed: NO
+        setting: "Used only while editing the weather city in settings."
+        policy_exception_justification: "Same public geocoding service as the weather widget."
+      })");
+
 constexpr auto kSonectTranslationModelTraffic = net::DefineNetworkTrafficAnnotation(
     "sonect_translation_model", R"(
       semantics {
@@ -1356,6 +1371,7 @@ void SouluMessageHandler::OnJavascriptDisallowed() {
   cosmetic_timer_.Stop();
   weak_factory_.InvalidateWeakPtrs();
   translation_loaders_.clear();
+  city_loaders_.clear();
   file_dialog_request_ = base::Value();
   site_removal_request_ = base::Value();
   history_queries_.TryCancelAll();
@@ -1369,6 +1385,8 @@ void SouluMessageHandler::OnJavascriptDisallowed() {
   search_matches_ = base::ListValue();
   overview_visible_ = false;
   overview_thumbnails_.clear();
+  tab_preview_ = OverviewThumbnail();
+  tab_preview_id_.clear();
   tab_state_pending_ = false;
   state_pending_ = false;
   downloads_pending_ = false;
@@ -2645,6 +2663,61 @@ void SouluMessageHandler::Request(const base::ListValue& args) {
         Remover::DATA_TYPE_LOCAL_STORAGE | Remover::DATA_TYPE_INDEXED_DB |
             Remover::DATA_TYPE_CACHE_STORAGE | Remover::DATA_TYPE_SERVICE_WORKERS,
         Remover::ORIGIN_TYPE_UNPROTECTED_WEB, std::move(filter), this);
+    return;
+  }
+  if (action == "settings.weatherCities") {
+    // City autocomplete for the weather setting: the same Open-Meteo geocoding
+    // service the home weather widget uses, queried from the browser process.
+    const auto* options = payload.GetIfDict();
+    const auto* query = options ? options->FindString("query") : nullptr;
+    if (!query || query->size() < 2 || query->size() > 80 || city_loaders_.size() >= 4 ||
+        browser_->GetProfile()->IsOffTheRecord()) {
+      ok(base::Value(base::ListValue()));
+      return;
+    }
+    const auto current_settings = Settings();
+    const auto* language = current_settings.FindString("language");
+    auto request = std::make_unique<network::ResourceRequest>();
+    request->url = GURL(base::StrCat({
+        "https://geocoding-api.open-meteo.com/v1/search?count=6&format=json&language=",
+        language && *language == "en" ? "en" : "ru", "&name=",
+        base::EscapeQueryParamValue(*query, true)}));
+    request->credentials_mode = network::mojom::CredentialsMode::kOmit;
+    request->redirect_mode = network::mojom::RedirectMode::kError;
+    auto loader = network::SimpleURLLoader::Create(std::move(request), kSonectWeatherCitiesTraffic);
+    loader->SetTimeoutDuration(base::Seconds(6));
+    auto factory = browser_->GetProfile()->GetDefaultStoragePartition()->GetURLLoaderFactoryForBrowserProcess();
+    auto* pending = loader.get();
+    city_loaders_.push_back(std::move(loader));
+    pending->DownloadToString(factory.get(), base::BindOnce(
+        [](base::WeakPtr<SouluMessageHandler> self, base::Value id,
+           network::SimpleURLLoader* pending, std::optional<std::string> body) {
+          if (!self) return;
+          std::erase_if(self->city_loaders_, [&](const auto& item) { return item.get() == pending; });
+          base::ListValue cities;
+          const auto parsed = body ? base::JSONReader::ReadDict(*body, base::JSON_PARSE_RFC) : std::nullopt;
+          const auto* rows = parsed ? parsed->FindList("results") : nullptr;
+          if (rows) {
+            for (const auto& row : *rows) {
+              const auto* item = row.GetIfDict();
+              const auto* name = item ? item->FindString("name") : nullptr;
+              if (!name || name->empty() || name->size() > 80) continue;
+              std::string label = *name;
+              for (const char* key : {"admin1", "country"}) {
+                const auto* part = item->FindString(key);
+                if (part && !part->empty() && part->size() <= 80 && *part != *name &&
+                    label.find(*part) == std::string::npos) {
+                  label += ", " + *part;
+                }
+              }
+              base::DictValue city;
+              city.Set("name", *name);
+              city.Set("label", label);
+              cities.Append(std::move(city));
+            }
+          }
+          self->Reply(id, true, base::Value(std::move(cities)));
+        }, weak_factory_.GetWeakPtr(), id.Clone(), pending), 64 * 1024);
     return;
   }
   if (action == "browser.translate.model") {
@@ -3935,6 +4008,44 @@ void SouluMessageHandler::Request(const base::ListValue& args) {
     ok();
     return;
   }
+  if (action == "browser.tabPreview") {
+    // Sonect: hover preview of an inactive tab. Subscribing to the tab's ThumbnailImage is what
+    // makes ThumbnailTabHelper keep a background capture, exactly like Chromium's tab hover card.
+    // A reply carries the current JPEG data URL (empty until a frame exists); no state push.
+    const std::string* want = payload.GetIfString();
+    if (!want || want->empty()) {
+      tab_preview_ = OverviewThumbnail();
+      tab_preview_id_.clear();
+      Reply(id, true, base::Value(base::DictValue()));
+      return;
+    }
+    if (tab_preview_id_ != *want) {
+      tab_preview_ = OverviewThumbnail();
+      tab_preview_id_.clear();
+      auto* tab_model = browser_->GetTabStripModel();
+      for (int index = 0; index < tab_model->count(); ++index) {
+        auto* tab = tab_model->GetTabAtIndex(index);
+        if (index == tab_model->active_index() || Id(tab) != *want) continue;
+        if (auto* helper = ThumbnailTabHelper::From(tab)) {
+          tab_preview_id_ = *want;
+          tab_preview_title_ = base::UTF16ToUTF8(tab->GetContents()->GetTitle());
+          tab_preview_host_ = tab->GetContents()->GetVisibleURL().GetHost();
+          tab_preview_.source = helper->thumbnail();
+          tab_preview_.subscription = tab_preview_.source->Subscribe();
+          tab_preview_.subscription->SetCompressedImageCallback(base::BindRepeating(
+              &SouluMessageHandler::OnTabPreviewThumbnail, weak_factory_.GetWeakPtr(), *want));
+          tab_preview_.source->RequestCompressedThumbnailData();
+        }
+        break;
+      }
+    }
+    base::DictValue preview;
+    preview.Set("image", tab_preview_.url);
+    preview.Set("title", tab_preview_title_);
+    preview.Set("host", tab_preview_host_);
+    Reply(id, true, base::Value(std::move(preview)));
+    return;
+  }
   if (action == "browser.overview.prewarm") {
     // Sonect: warm the first thumbnail capture/encode/draw while the overview is hidden.
     if (!overview_visible_ && !overview_prewarm_) {
@@ -4181,6 +4292,14 @@ void SouluMessageHandler::OnOverviewThumbnail(
       overview_opened_at_ + base::Milliseconds(280) - base::TimeTicks::Now());
   overview_thumbnail_timer_.Start(FROM_HERE, delay,
       base::BindOnce(&SouluMessageHandler::ScheduleState, weak_factory_.GetWeakPtr()));
+}
+void SouluMessageHandler::OnTabPreviewThumbnail(
+    std::string id, ThumbnailImage::CompressedThumbnailData image) {
+  if (id != tab_preview_id_) return;
+  tab_preview_.url = image && !image->data.empty()
+                         ? base::StrCat({"data:image/jpeg;base64,",
+                                        base::Base64Encode(base::span(image->data))})
+                         : std::string();
 }
 void SouluMessageHandler::OnManagerInitialized(content::DownloadManager*) {
   ScheduleDownloads();
