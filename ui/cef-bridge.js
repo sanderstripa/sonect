@@ -130,6 +130,7 @@
       try{return await invoke("browser.overview",value);}
       catch(error){if(epoch===overviewEpoch)window.sonectNavigation?.cancelOverviewClose?.();throw error;}
     },
+    tabPreview: id => invoke("browser.tabPreview", id),
     onEditBookmark: callback => subscribe("editBookmark",callback),
     setPopover: (value, owner = 'default') => {
       if (value) popovers.add(owner); else popovers.delete(owner);
