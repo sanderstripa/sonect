@@ -38,3 +38,10 @@ dialog.browser-import-dialog {width:min(480px,calc(100vw - 32px));overflow:auto;
 .chromium-import-selector .md-select {display:block;width:100%;font:var(--type-settingsInput);background:Canvas;color:CanvasText;border:1px solid GrayText;border-radius:6px;padding:8px 12px;margin-top:2px}
 .browser-import-dialog .import-category input {accent-color:Highlight}
 .browser-import-dialog .dialog-actions button {border-radius:20px}
+/* 1.0.89+: weather city suggestions. */
+.row.city-field{position:relative}.city-suggest{position:absolute;right:0;top:calc(100% - 6px);z-index:30;min-width:260px;max-width:min(420px,100%);padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:0 8px 24px var(--shadow)}
+.city-suggest[hidden]{display:none}.city-option{display:block;width:100%;padding:8px 10px;border:0;border-radius:7px;background:transparent;color:var(--text);text-align:left;cursor:pointer}.city-option:hover,.city-option[aria-selected=true]{background:var(--hover)}
+#control-settings-startupUrl,#control-settings-newTabUrl,#control-settings-homeUrl{padding-top:0;margin-top:-4px;border-top:0}
+#control-settings-startupUrl b,#control-settings-newTabUrl b,#control-settings-homeUrl b{color:var(--muted);font:var(--type-settingsCaption)}
+#control-settings-homeMode:has(~ #control-settings-homeUrl[hidden]){border-bottom:0}
+.row[hidden]{display:none}

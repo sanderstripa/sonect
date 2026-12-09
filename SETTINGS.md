@@ -2,7 +2,7 @@
 
 Settings is a native overlay, separate from tabs. Compact Home expands when entering a section and returns to intrinsic height on Home. The fixed nine sections are General, Interface, Startup and home, Search, Privacy and security, VPN, Reading and translation, Profiles and import, and About Soulu.
 
-General owns language, default browser and downloads. Interface owns theme, matte, toolbar and bookmarks-bar controls. Startup and home owns independent startup/new-tab/home modes and URLs, last-tab behavior, Home widgets, favorites and weather. Privacy owns permissions, ad blocking/exceptions, history/clearing, passwords and site data. Existing VPN, Reader, translation, profile and import actions retain their working backends.
+General owns language, default browser and downloads. Interface owns theme, matte, toolbar and bookmarks-bar controls. Startup and home owns one «Pages» card: a «continue where you left off» toggle (with a Sonect/blank/custom-address segmented control below it when off), the same segmented control for new tab and home, and a custom-address field under each row set to «custom» (prefs unchanged), last-tab behavior, Home widgets, favorites and weather. Privacy owns permissions, ad blocking/exceptions, history/clearing, passwords and site data. Existing VPN, Reader, translation, profile and import actions retain their working backends.
 
 ## Immediate persistence
 
@@ -22,7 +22,7 @@ Legacy migration and templates are preserved. Incognito Settings edits the ordin
 
 ## Visual system
 
-`ui/settings-icons.js` owns the new monochrome 24×24 vectors with 1.5px stroke, rounded caps/joins and neutral active states. Settings uses bundled Onest 400/500/600 and canonical typography tokens; there are no colored category backplates. Search is a pill aligned with the right Home column. Close has a 42px target and a circular 32px red hover surface. The header divider is removed. Content scrolls independently; narrow layouts collapse the rail and grid. Light, Dark and System remain supported.
+`ui/settings-icons.js` owns the new monochrome 24×24 vectors with 1.5px stroke, rounded caps/joins and neutral active states. Settings uses the system UI font stack (system-ui, Segoe UI) and canonical typography tokens; there are no colored category backplates. Search is a pill aligned with the right Home column. Close has a 42px target and a circular 32px red hover surface. The header divider is removed. Content scrolls independently; narrow layouts collapse the rail and grid. Light, Dark and System remain supported.
 
 Search indexes bilingual labels, descriptions, group names and synonyms. Results open the canonical section and highlight its control. Ctrl+F focuses search; Escape/Ctrl+W closes; Alt+Left returns Home; keyboard focus stays inside the active surface/dialog.
 
