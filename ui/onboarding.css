@@ -60,3 +60,25 @@ body{height:100dvh}.card{max-height:calc(100dvh - 68px);display:flex;flex-direct
   min-height: 28px;
   padding: 0;
 }
+
+/* Import 3.0: inline import on the first-run screen. */
+.row.source-row.suggested{box-shadow:inset 0 0 0 1.5px #2999ff;border-radius:18px}
+.row.source-row.suggested small{color:#7cc0ff}
+.data-chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px 4px}
+.data-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:16px;background:#ffffff14;border:1px solid #ffffff26;cursor:pointer;font:var(--type-control)}
+.data-chip input{margin:0;accent-color:#2999ff}
+.data-chip.off{opacity:.5;cursor:default}
+.chip-note{flex-basis:100%;color:#aab1bb;font:var(--type-caption, inherit)}
+.import-links{margin-top:6px}
+.row.import-line .import-mark{margin-left:auto;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#ffffff1a;font-weight:700}
+.row.import-line.done .import-mark{background:#2e9d57;color:#fff}
+.row.import-line.error .import-mark{background:#d0473a;color:#fff}
+.row.import-line.running .import-mark{animation:onb-pulse 1s ease-in-out infinite alternate}
+@keyframes onb-pulse{from{opacity:.4}to{opacity:1}}
+/* The import dialog's own controls keep their layout inside the onboarding dialog. */
+#actionDialog.imp2 .imp2-item{min-height:0;padding:7px 8px}
+#actionDialog.imp2 .imp2-sub button{min-height:0;padding:5px 8px}
+#actionDialog.imp2 .imp2-chip-x{min-height:0;padding:0 4px}
+#actionDialog.imp2 .imp2-foot button{min-height:0;padding:7px 16px}
+.row.import-line .copy{flex:1 1 auto}
+.row.import-line .import-mark{flex:0 0 24px}

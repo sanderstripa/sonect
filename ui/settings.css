@@ -45,3 +45,80 @@ dialog.browser-import-dialog {width:min(480px,calc(100vw - 32px));overflow:auto;
 #control-settings-startupUrl b,#control-settings-newTabUrl b,#control-settings-homeUrl b{color:var(--muted);font:var(--type-settingsCaption)}
 #control-settings-homeMode:has(~ #control-settings-homeUrl[hidden]){border-bottom:0}
 .row[hidden]{display:none}
+
+/* Import 3.0: two-pane import dialog. */
+dialog.browser-import-dialog.imp2{width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - 40px);padding:0;overflow:hidden;border-radius:16px}
+dialog.imp2 .dialog-header{margin:0;padding:16px 20px;border-bottom:1px solid var(--line)}
+dialog.imp2 #actionMessage:empty{display:none}
+.imp2-wrap{display:flex;flex-direction:column;max-height:calc(100dvh - 110px)}
+.imp2-body{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:380px;flex:1;overflow:hidden}
+.imp2-body.single{grid-template-columns:minmax(0,1fr);min-height:220px}
+.imp2-src{border-right:1px solid var(--line);padding:12px 10px;overflow:auto;background:var(--field)}
+.imp2-src[hidden]{display:none}
+.imp2-src h4{margin:10px 8px 6px;color:var(--muted);font:var(--type-settingsCaption);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.imp2-src h4:first-child{margin-top:2px}
+.imp2-empty{margin:6px 8px;color:var(--muted);font:var(--type-settingsCaption)}
+.imp2-item{display:flex;align-items:center;gap:10px;width:100%;padding:7px 8px;border:0;border-radius:8px;background:transparent;color:var(--text);text-align:left;cursor:pointer}
+.imp2-item:hover{background:var(--hover)}
+.imp2-item[aria-pressed=true]{background:var(--tint);box-shadow:inset 0 0 0 1px var(--accent)}
+.imp2-item:disabled{cursor:default;opacity:.6}
+.imp2-item>span:last-child{display:grid;min-width:0}
+.imp2-item b,.imp2-item small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.imp2-item b{font-weight:600}
+.imp2-item small{color:var(--muted);font:var(--type-settingsCaption)}
+.imp2-ico{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:8px;color:#fff;font-weight:700;font-size:13px}
+.imp2-ico.f{background:var(--surface);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
+.imp2-ico svg,.imp2-state svg,.imp2-banner>svg,.imp2-chip svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.imp2-sub{display:grid;gap:1px;margin:2px 0 6px 38px}
+.imp2-sub button{display:flex;align-items:center;gap:8px;padding:5px 8px;border:0;border-radius:6px;background:transparent;color:var(--text);text-align:left;cursor:pointer;font:var(--type-settingsCaption)}
+.imp2-sub button:hover{background:var(--hover)}
+.imp2-sub button[aria-pressed=true]{background:var(--tint);font-weight:600}
+.imp2-sub i{width:6px;height:6px;border-radius:50%;background:var(--line)}
+.imp2-sub button[aria-pressed=true] i{background:var(--accent)}
+.imp2-main{padding:18px 22px;overflow:auto}
+.imp2-main h3{margin:0 0 4px;font-size:16px;font-weight:600;overflow-wrap:anywhere}
+.imp2-main .sub{margin:0 0 12px;color:var(--muted);font:var(--type-settingsCaption)}
+.imp2-main .row{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--line)}
+.imp2-main .row>span:first-child,.imp2-main .row>span.imp2-state+span{flex:1;display:grid;gap:2px;min-width:0}
+.imp2-main .row b{font-weight:600}
+.imp2-main .row small{color:var(--muted);font:var(--type-settingsCaption)}
+.imp2-main .row.off b{color:var(--muted)}
+.imp2-main .row .cnt{min-width:44px;padding:2px 8px;border-radius:10px;background:var(--field);color:var(--muted);font:var(--type-settingsCaption);text-align:center;font-variant-numeric:tabular-nums}
+.imp2-main .row input[type=checkbox]{flex:none;appearance:none;width:34px;height:20px;margin:0;border-radius:10px;background:var(--line);position:relative;cursor:pointer;transition:background .15s}
+.imp2-main .row input[type=checkbox]::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
+.imp2-main .row input[type=checkbox]:checked{background:var(--accent)}
+.imp2-main .row input[type=checkbox]:checked::after{transform:translateX(14px)}
+.imp2-main .row input[type=checkbox]:disabled{opacity:.45;cursor:default}
+.imp2-main .row>button,.imp2-banner button{flex:none;padding:5px 12px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--text);cursor:pointer}
+.imp2-banner{display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:10px 12px;border-radius:10px;background:var(--tint);font:var(--type-settingsCaption)}
+.imp2-banner>span{flex:1;display:grid;gap:2px}
+.imp2-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:1px 4px 1px 8px;border-radius:10px;background:var(--field);color:var(--text)}
+.imp2-chip-x{border:0;background:transparent;color:var(--muted);cursor:pointer;padding:0 4px;font-size:14px;line-height:1}
+.imp2-note{margin:14px 0 0;color:var(--muted);font:var(--type-settingsCaption)}
+.imp2-note.top{margin:0 0 10px}
+.imp2-state{flex:none;display:grid;place-items:center;width:22px;height:22px;color:var(--muted)}
+.imp2-state.ok{color:#2e9d57}.imp2-state.err{color:#d0473a}.imp2-state.run{color:var(--accent)}
+.imp2-state.run svg{animation:imp2-spin .9s linear infinite}
+.imp2-bar{position:relative;height:3px;margin-top:6px;border-radius:2px;background:var(--line);overflow:hidden}
+.imp2-bar i{position:absolute;inset:0 auto 0 0;width:35%;border-radius:2px;background:var(--accent);animation:imp2-slide 1.2s ease-in-out infinite}
+@keyframes imp2-spin{to{transform:rotate(360deg)}}
+@keyframes imp2-slide{0%{left:-35%}100%{left:100%}}
+@media (prefers-reduced-motion:reduce){.imp2-state.run svg,.imp2-bar i{animation-duration:3s}}
+.imp2 .import-totals{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 14px}
+.imp2 .import-totals div{padding:12px;border-radius:10px;background:var(--field)}
+.imp2 .import-totals dt{color:var(--muted);font:var(--type-settingsCaption)}
+.imp2 .import-totals dd{margin:2px 0 0;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.imp2 .import-notice{margin:0;padding:8px 22px;color:#d0473a;font:var(--type-settingsCaption);border-top:1px solid var(--line)}
+.imp2 .import-notice[hidden]{display:none}
+.imp2-foot{display:flex;align-items:center;gap:10px;padding:12px 20px;border-top:1px solid var(--line)}
+.imp2-foot .sp{flex:1}
+.imp2-foot .to{display:flex;align-items:center;gap:8px;color:var(--muted);font:var(--type-settingsCaption)}
+.imp2-foot select,.imp2-foot input{padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);font:var(--type-settingsInput);max-width:200px}
+.imp2-foot button{padding:7px 16px;border:1px solid var(--line);border-radius:18px;background:var(--surface);color:var(--text);cursor:pointer}
+.imp2-foot button.primary{border-color:var(--accent);background:var(--accent);color:#fff}
+.imp2-foot button:disabled{opacity:.5;cursor:default}
+@media (max-width:640px){.imp2-body{grid-template-columns:minmax(0,1fr)}.imp2-src{border-right:0;border-bottom:1px solid var(--line);max-height:200px}}
+/* Import card in settings. */
+.row.import-last small{color:var(--muted)}
+dialog.imp2 .imp2-main .row>span.cnt,dialog.imp2 .imp2-main .row>span.imp2-state{flex:0 0 auto}
+dialog.imp2 .imp2-pw small .imp2-chip{display:flex;width:max-content;margin:4px 0 2px}

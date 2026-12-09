@@ -282,7 +282,7 @@
   async function folder(){await edit(null,true);}
   async function add(){await edit();}
   function setupLegacyActions(){
-    actions.append(button('Все закладки',()=>{pane='list';parent=0;query='';menuSearch.value='';manage=false;renderMenu();}),button('Управление закладками',()=>{pane='list';manage=true;renderMenu();}),button('Добавить текущую страницу',add),button('Создать папку',folder),button('Импортировать закладки…',importMenu));
+    actions.append(button('Все закладки',()=>{pane='list';parent=0;query='';menuSearch.value='';manage=false;renderMenu();}),button('Управление закладками',()=>{pane='list';manage=true;renderMenu();}),button('Добавить текущую страницу',add),button('Создать папку',folder),button('Импортировать закладки…',openBookmarkImport));
   const options=el('div','bookmark-options');
   const settingsAction=button('Настройки закладок',()=>{closeMenu();api.openSettingsWindow();});
   settingsAction.id='bookmarkSettingsAction';options.append(settingsAction);menu.append(options);
@@ -376,7 +376,7 @@
       action('Создать папку','New folder',()=>{section='bookmarks';pane='list';renderMenu();return folder();}),
       action('Управление закладками','Manage bookmarks',()=>api.manageBookmarks()),
       action('Все закладки','All bookmarks',()=>selectSection('bookmarks')),
-      action('Импортировать закладки…','Import bookmarks…',()=>showImport()),
+      action('Импортировать закладки…','Import bookmarks…',()=>openBookmarkImport()),
       action('Экспортировать закладки…','Export bookmarks…',()=>api.exportBookmarks()),
       sortAction,
       settingsAction=action('Настройки закладок','Bookmark settings',()=>api.openSettingsWindow('bookmarks'))
@@ -387,15 +387,11 @@
     more.setAttribute('aria-expanded','true');
     list[0].focus();
   }
-  function showImport(){
-    section='bookmarks';
-    pane='import';
-    menuSignature='';
-    const html=button(t('Закладки из HTML…','Bookmarks from HTML…'),()=>importMenu());
-    const json=button(t('Закладки из Chromium JSON…','Bookmarks from Chromium JSON…'),()=>importMenu());
-    const back=button(t('‹ Все закладки','‹ All bookmarks'),()=>selectSection('bookmarks'));
-    contents.replaceChildren(back,html,json);
-    html.focus();
+  function openBookmarkImport(){
+    // Import 3.0: bookmarks files go through the native import dialog.
+    closeMenu();
+    const open=window.sonectOpenSettingsSurface;
+    return open?open('profiles','importHtml'):api.openSettingsWindow('import');
   }
   function setupSidebar(){
     menuHeading.classList.add('bookmarks-heading-compact');
@@ -624,7 +620,6 @@ function renderOverview(){
   let overviewMotion=null, overviewClosing=false;
   function stopOverviewMotion(){const old=overviewMotion;overviewMotion=null;old?.cancel();overviewClosing=false;}
   function render(){renderBar();if(!menu.hidden)renderMenu();overview.hidden=!state.overviewVisible&&!overviewPrewarm;if(overview.hidden&&overviewMotion)stopOverviewMotion();renderOverview();}
-  async function importMenu(){pane='import';contents.replaceChildren(el('p','','Chrome / Edge / Brave / другие Chromium: файл Bookmarks (JSON) или экспорт HTML. Firefox: экспорт закладок HTML. Пароли не импортируются.'));const input=el('input');input.type='file';input.setAttribute('aria-label','Файл закладок Chromium JSON или HTML-экспорт');contents.append(input);input.onchange=async()=>{try{const file=input.files[0];if(!file)return;const profile=String(state.activeProfileId)+':'+String(state.incognito);if(file.size>20*1024*1024)throw Error('Файл превышает 20 МБ');const text=await file.text();if(menu.hidden||pane!=='import')return;if(profile!==String(state.activeProfileId)+':'+String(state.incognito))throw Error('Профиль изменился. Откройте импорт заново.');let nodes=[];if(text.trim().startsWith('{')){const data=JSON.parse(text);if(!data.roots)throw Error('Нужен стандартный Chromium Bookmarks JSON');nodes=Object.values(data.roots);}else{const doc=new DOMParser().parseFromString(text,'text/html');if(!doc.querySelector('dl'))throw Error('Нужен экспорт закладок HTML');const parse=dl=>[...dl.children].filter(n=>n.tagName==='DT').map(dt=>{const a=dt.querySelector(':scope > a'),h=dt.querySelector(':scope > h3');if(a)return {type:'url',name:a.textContent,url:a.getAttribute('href')};const nested=dt.querySelector(':scope > dl');return h?{type:'folder',name:h.textContent,children:nested?parse(nested):[]}:null;}).filter(Boolean);nodes=parse(doc.querySelector('dl'));}const next=rows.map(r=>({...r}));let id=nextId(),added=0;const walk=(ns,p,depth=0)=>{if(depth>64)throw Error('Слишком глубокая вложенность');for(const n of ns){if(next.length>=20000)throw Error('Слишком много закладок');if(n.type==='folder'||n.children){let existing=next.find(r=>r.type==='folder'&&(r.parentId||0)===p&&r.title===(n.name||'Импорт'));if(!existing){existing={id:id++,type:'folder',title:n.name||'Импорт',parentId:p,order:next.length,createdAt:Date.now()};next.push(existing);added++;}walk(n.children||[],existing.id,depth+1);}else if(/^https?:\/\//i.test(n.url||'')&&!next.some(r=>r.type==='url'&&(r.parentId||0)===p&&r.title===(n.name||n.url)&&r.url===n.url)){next.push({id:id++,type:'url',title:n.name||n.url,url:n.url,parentId:p,order:next.length,createdAt:Date.now()});added++;}}};walk(nodes,0);if(!added){alert('Новых закладок нет. Дубликаты пропущены.');return;}if(!confirm('Добавить '+added+' элементов из '+file.name+'? Совпадающие элементы в той же папке будут пропущены.'))return;pane='list';await persist(next);alert('Импорт завершён');}catch(error){alert(error.message);}};}
   for(const [selector,before] of [['.classic-main-row','#newTabButton'],['.compact-center-cluster','#compactNewTabButton']]){const host=document.querySelector(selector);if(!host)continue;const tabs=button('',async()=>{closeMenu();await api.setOverview(!state.overviewVisible);});tabs.classList.add('navigation-toolbar-button',selector==='.classic-main-row'?'toolbar-button':'compact-control');tabs.title='Обзор вкладок';tabs.setAttribute('aria-label','Обзор вкладок');tabs.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 7V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2"/><rect x="7" y="7" width="14" height="14" rx="1.8"/></svg>';tabs.id=before==='#compactNewTabButton'?'compactTabOverviewButton':'tabOverviewButton';host.querySelector(before)?.before(tabs);}
   document.addEventListener('click',e=>{if(e.target.closest('#favoritesButton,[data-favorites]')){e.preventDefault();e.stopImmediatePropagation();edit();}else if(e.target.closest('#sidebarButton,#compactSidebarButton')){e.preventDefault();e.stopImmediatePropagation();closeEditor(false);if(cef?!(cefSidebarRequest??!menu.inert):gecko?menu.inert:menu.hidden)openMenu();else closeMenu();}},true);
   document.addEventListener('pointerdown',e=>{if(!e.target.closest('.bookmark-context')){document.querySelector('.bookmark-context')?.remove();updatePopover();}});

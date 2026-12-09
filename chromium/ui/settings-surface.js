@@ -74,6 +74,7 @@ async function begin(current) {
     rules: {defaults, sites, blocking},
     vpn,
     requestedSection: current.section,
+    requestedAction: current.action,
   };
   return current.snapshot;
 }
@@ -247,12 +248,15 @@ function loadSettingsDocument() {
   frame.src = '/soulu/settings.html?host=overlay';
 }
 
-window.sonectOpenSettingsSurface = requested => {
+window.sonectOpenSettingsSurface = (requested, requestedAction) => {
   const section = typeof requested === 'string' ? requested : '';
+  // Import 3.0: an optional action, such as 'importHtml', runs once Settings is ready.
+  const action = typeof requestedAction === 'string' ? requestedAction : '';
   const wasPrewarming = prewarming;
   if (prewarming) endPrewarm();
   if (surface.open && !surface.dataset.closing) {
     if (section) frame.contentWindow?.sonectSettings?.openSection(section);
+    if (action) frame.contentWindow?.sonectSettings?.runAction?.(action);
     return;
   }
   if (surface.dataset.closing) {
@@ -263,7 +267,7 @@ window.sonectOpenSettingsSurface = requested => {
     surface.classList.add('sonect-pending');
     surface.showModal();
   }
-  const current = session = {section};
+  const current = session = {section, action};
   const settings = frame.getAttribute('src') ? frame.contentWindow?.sonectSettings : null;
   clearTimeout(revealTimer);
   revealTimer = setTimeout(reveal, 900);
@@ -274,6 +278,7 @@ window.sonectOpenSettingsSurface = requested => {
   settings.reload().then(() => {
     if (current !== session) return;
     settings.openSection(section);
+    if (action) settings.runAction?.(action);
     frame.contentWindow?.sonectMotion?.cancel();
     frame.focus();
     requestAnimationFrame(() => requestAnimationFrame(reveal));

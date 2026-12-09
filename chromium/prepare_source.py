@@ -90,32 +90,6 @@ def plan(source):
     settings_data = replace_once(settings_data,
         'async function importData(){await window.sonectBrowserImport.open();}',
         "async function importData(){await ui.flush();await window.sonectBrowserImport.open();}")
-    import_ui = assets["browser-import.js"].decode()
-    import_ui = replace_once(import_ui,
-        "`Обработано записей: ${p.processed.toLocaleString()}`",
-        "`Обработано категорий: ${p.completedCategories.toLocaleString()}`")
-    import_ui = replace_once(import_ui,
-        "`Entries processed: ${p.processed.toLocaleString()}`",
-        "`Categories processed: ${p.completedCategories.toLocaleString()}`")
-    import_ui = replace_once(import_ui, "extraSources.push(chosen);",
-        "extraSources=extraSources.filter(entry=>entry.kind!==kind);extraSources.push(chosen);")
-    import_ui = replace_once(import_ui, "extraSources.push(...profiles);",
-        "extraSources=extraSources.filter(entry=>!profiles.some(profile=>profile.id===entry.id));"
-        "extraSources.push(...profiles);")
-    start = import_ui.index("      const totals={imported:0,skipped:0,failed:0}")
-    end = import_ui.index("      if(result.message)error", start)
-    import_ui = import_ui[:start] + '''      for(const [key,report] of Object.entries(result.categories||{})){
-        const status=report.status==='ok'?label('Обработано','Processed'):
-          report.status==='cancelled'?label('Отменено','Cancelled'):
-          label('Не завершено','Incomplete');
-        const detail=Number.isInteger(report.imported)
-          ?label(`${report.imported} принято, ${report.skipped||0} пропущено, ${report.failed||0} ошибок`,
-                 `${report.imported} accepted, ${report.skipped||0} skipped, ${report.failed||0} errors`)
-          :status;
-        summary.append(el('p',label(...(categoryNames[key]||[key,key]))+' · '+detail,'import-result-line'));
-      }
-''' + import_ui[end:]
-    assets["browser-import.js"] = import_ui.encode()
     settings_data = replace_once(settings_data, '  async function passwords(){',
         '''  async function refreshPasswords(ready){
     for(let attempt=0;attempt<30;attempt++){
@@ -287,12 +261,6 @@ def plan(source):
         raise ValueError("Unexpected Home address tests in renderer.js")
     assets["renderer.js"] = renderer.encode()
     navigation = assets["navigation.js"].decode().replace("\r\n", "\n")
-    navigation = replace_once(navigation, "const doc=new DOMParser().parseFromString(text,'text/html');",
-        "const template=document.createElement('template');template.setHTML(text,{sanitizer:{}});const doc=template.content;")
-    navigation = replace_once(navigation, "const next=rows.map(r=>({...r}));let id=nextId(),added=0;",
-        "const next=rows.map(r=>({...r})),existingCount=next.length;let id=nextId(),added=0;")
-    navigation = replace_once(navigation, "await persist(next);alert('Импорт завершён');",
-        "rows=await api.importBookmarks(next.slice(existingCount),bookmarkProfile());render();alert('Импорт завершён');")
     for before, after in (
         ("if(gecko){sort='manual';await change({kind:'move',id,parentId:folder});return;}\n"
          "    await persist(rows.map(r=>r.id===id?{...r,parentId:folder,order:rows.length}:r));",

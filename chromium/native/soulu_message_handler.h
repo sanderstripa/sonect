@@ -21,6 +21,8 @@
 #include "base/values.h"
 #include "build/build_config.h"
 #include "chrome/browser/importer/importer_progress_observer.h"
+#include "components/history/core/browser/history_types.h"
+#include "components/history/core/browser/url_row.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "chrome/browser/ui/thumbnails/thumbnail_image.h"
@@ -66,6 +68,7 @@ namespace performance_manager::freezing {
 class FreezingVote;
 }
 class SonectTranslationDownload;
+class SonectProfileWriter;
 class SouluMessageHandler : public content::WebUIMessageHandler,
                             public TabStripModelObserver,
                             private importer::ImporterProgressObserver,
@@ -76,6 +79,7 @@ class SouluMessageHandler : public content::WebUIMessageHandler,
                             private content::BrowsingDataRemover::Observer,
                             private download::AllDownloadItemNotifier::Observer {
  public:
+  friend class SonectProfileWriter;
   explicit SouluMessageHandler(BrowserWindowInterface* browser);
   ~SouluMessageHandler() override;
   void RegisterMessages() override;
@@ -126,6 +130,7 @@ class SouluMessageHandler : public content::WebUIMessageHandler,
   void ImportEnded() override;
   void CancelImportForShutdown();
   void ImportPasswordFile(const base::FilePath& path, Profile* target);
+  void StartPasswordFileImport(base::Value request_id, base::FilePath path, std::string csv);
   void ImportTabsFile(const base::FilePath& path, Profile* target);
   void ImportChromiumProfile(const base::FilePath& directory, Profile* target);
   void ApplyChromiumBookmarkRows(base::Value request_id, base::WeakPtr<Profile> target,
@@ -134,6 +139,16 @@ class SouluMessageHandler : public content::WebUIMessageHandler,
   void FinishChromiumProfileImport(base::WeakPtr<Profile> target,
                                   std::optional<std::vector<GURL>> tabs);
   void OnPasswordFileImported(const password_manager::ImportResults& result);
+  // Import 3.0: per-category counts, unified duplicate skipping, attachments.
+  void ImportRecord(std::string_view key, int imported, int skipped, int failed,
+                    std::string_view status = "ok", std::string_view message = {});
+  void ImportHistoryRows(base::WeakPtr<Profile> target, history::URLRows rows,
+                         history::VisitSource source);
+  void OpenImportedTabs(const base::FilePath& target_path, std::vector<GURL> urls, int skipped);
+  base::DictValue RegisterImportFile(const std::string& kind, const base::FilePath& path);
+  void ImportPhaseEnded();
+  void AdvanceImport();
+  void ReplyImport();
   void FileSelected(const ui::SelectedFileInfo& file, int index) override;
   void FileSelectionCanceled() override;
   void OnBrowsingDataRemoverDone(uint64_t failed_data_types) override;
@@ -241,10 +256,19 @@ class SouluMessageHandler : public content::WebUIMessageHandler,
   std::unique_ptr<password_manager::PasswordImporter> password_importer_;
   base::SequenceBound<SonectTabsHtmlParser> import_tabs_parser_;
   size_t import_password_conflicts_ = 0;
+  // CSV rows whose site/username already existed before the import.
+  size_t import_password_known_ = 0;
   base::Value import_request_;
   uint16_t import_selected_ = 0;
   uint16_t import_completed_ = 0;
   bool import_cancelled_ = false;
+  base::DictValue import_report_;
+  std::string import_running_;
+  int import_pending_writes_ = 0;
+  bool import_phase_done_ = false;
+  base::FilePath import_csv_attachment_;
+  base::WeakPtr<Profile> import_target_;
+  base::CancelableTaskTracker import_history_tracker_;
   int next_translation_token_ = 0;
   std::vector<std::unique_ptr<SonectTranslationDownload>> translation_loaders_;
   std::vector<std::unique_ptr<network::SimpleURLLoader>> city_loaders_;

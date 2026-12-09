@@ -85,6 +85,10 @@
 #include "components/find_in_page/find_tab_helper.h"
 #include "components/find_in_page/find_types.h"
 #include "components/history/core/browser/history_service.h"
+#include "components/history/core/browser/history_database.h"
+#include "components/history/core/browser/history_db_task.h"
+#include "components/user_data_importer/common/imported_bookmark_entry.h"
+#include "base/environment.h"
 #include "components/autofill/core/browser/webdata/autocomplete/autocomplete_entry.h"
 #include "components/autofill/core/common/autofill_prefs.h"
 #include "components/history/core/common/pref_names.h"
@@ -92,7 +96,10 @@
 #include "components/omnibox/browser/autocomplete_provider.h"
 #include "components/performance_manager/public/freezing/freezing.h"
 #include "components/performance_manager/public/performance_manager.h"
+#include "components/password_manager/core/browser/import/csv_password.h"
+#include "components/password_manager/core/browser/import/csv_password_sequence.h"
 #include "components/password_manager/core/browser/import/password_importer.h"
+#include "components/password_manager/core/browser/ui/credential_ui_entry.h"
 #include "components/os_crypt/async/browser/os_crypt_async.h"
 #include "components/os_crypt/async/common/encryptor.h"
 #include "components/user_data_importer/utility/bookmark_parser.h"
@@ -448,6 +455,14 @@ constexpr std::pair<std::string_view, uint16_t> kImportCategories[] = {
     {"tabs", kImportOpenTabs},
 };
 
+// Integration tests point discovery and file selection at synthetic data with
+// SONECT_IMPORT_TEST_ROOT; real browsers are then neither listed nor read.
+std::optional<base::FilePath> ImportTestRoot() {
+  const auto value = base::Environment::Create()->GetVar("SONECT_IMPORT_TEST_ROOT");
+  if (!value || value->empty()) return std::nullopt;
+  return base::FilePath::FromUTF8Unsafe(*value);
+}
+
 base::FilePath LatestChromiumSession(const base::FilePath& profile) {
   base::FilePath latest;
   base::FileEnumerator files(profile.AppendASCII("Sessions"), false, base::FileEnumerator::FILES,
@@ -696,8 +711,12 @@ std::vector<user_data_importer::SourceProfile> DiscoverChromiumProfiles() {
   };
   for (const auto& browser : browsers) {
     base::FilePath user_data;
-    if (!base::PathService::Get(browser.roaming ? base::DIR_ROAMING_APP_DATA
-                                               : base::DIR_LOCAL_APP_DATA, &user_data)) continue;
+    if (const auto test_root = ImportTestRoot()) {
+      user_data = *test_root;
+    } else if (!base::PathService::Get(browser.roaming ? base::DIR_ROAMING_APP_DATA
+                                                      : base::DIR_LOCAL_APP_DATA, &user_data)) {
+      continue;
+    }
     const auto root = user_data.Append(browser.relative);
     std::set<base::FilePath> candidates{root};
     base::FileEnumerator directories(root, false, base::FileEnumerator::DIRECTORIES);
@@ -1016,7 +1035,17 @@ const bookmarks::BookmarkNode* FindBookmark(bookmarks::BookmarkModel& model,
   return node && node != bar && node->HasAncestor(bar) ? node : nullptr;
 }
 
-bool ImportBookmarks(bookmarks::BookmarkModel& model, const base::ListValue& entries) {
+struct BookmarkImportStats {
+  int added = 0;
+  int folders = 0;
+  int skipped = 0;
+};
+
+// Merges rows into the bookmarks bar. Folders with the same title are reused and
+// a URL with the same title in the same folder is a duplicate, so repeated
+// imports add nothing.
+bool ImportBookmarks(bookmarks::BookmarkModel& model, const base::ListValue& entries,
+                     BookmarkImportStats* stats = nullptr) {
   if (entries.size() > 20000) return false;
   struct Entry { int id; int parent; bool folder; std::u16string title; GURL url; };
   std::vector<Entry> ready;
@@ -1054,12 +1083,15 @@ bool ImportBookmarks(bookmarks::BookmarkModel& model, const base::ListValue& ent
     });
     if (match != parent->children().end()) {
       if (entry.folder) imported.emplace(entry.id, match->get());
+      else if (stats) ++stats->skipped;
       continue;
     }
     if (entry.folder) {
       imported.emplace(entry.id, model.AddFolder(parent, parent->children().size(), entry.title));
+      if (stats) ++stats->folders;
     } else {
       model.AddURL(parent, parent->children().size(), entry.title, entry.url);
+      if (stats) ++stats->added;
     }
   }
   model.EndExtensiveChanges();
@@ -1197,6 +1229,173 @@ std::optional<std::vector<autofill::AutocompleteEntry>> ReadChromiumFormValues(
   return rows;
 }
 
+// Converts importer entries (Firefox, bookmarks HTML) to the rows that
+// ImportBookmarks merges. Toolbar entries carry the toolbar folder as path[0].
+base::ListValue BookmarkRowsFromEntries(
+    const std::vector<user_data_importer::ImportedBookmarkEntry>& entries) {
+  base::ListValue rows;
+  std::map<std::vector<std::u16string>, int> folders;
+  auto folder = [&](const std::vector<std::u16string>& path) {
+    int parent = 0;
+    std::vector<std::u16string> prefix;
+    for (const auto& name : path) {
+      prefix.push_back(name);
+      auto found = folders.find(prefix);
+      if (found == folders.end()) {
+        const int id = static_cast<int>(rows.size()) + 1;
+        base::DictValue row;
+        row.Set("id", id);
+        row.Set("parentId", parent);
+        row.Set("type", "folder");
+        row.Set("title", base::UTF16ToUTF8(name.substr(0, 16384)));
+        rows.Append(std::move(row));
+        found = folders.emplace(prefix, id).first;
+      }
+      parent = found->second;
+    }
+    return parent;
+  };
+  for (const auto& entry : entries) {
+    if (rows.size() >= 19000) break;
+    std::vector<std::u16string> path = entry.path;
+    if (entry.in_toolbar && !path.empty()) path.erase(path.begin());
+    if (entry.is_folder) {
+      if (!entry.title.empty()) path.push_back(entry.title);
+      folder(path);
+      continue;
+    }
+    if (!IsCustomPageAddress(entry.url)) continue;
+    const int parent = folder(path);
+    base::DictValue row;
+    row.Set("id", static_cast<int>(rows.size()) + 1);
+    row.Set("parentId", parent);
+    row.Set("type", "url");
+    const std::u16string title =
+        entry.title.empty() ? base::UTF8ToUTF16(entry.url.spec()) : entry.title;
+    row.Set("title", base::UTF16ToUTF8(title.substr(0, 16384)));
+    row.Set("url", entry.url.spec());
+    rows.Append(std::move(row));
+  }
+  return rows;
+}
+
+int CountBookmarkUrls(const base::ListValue& rows) {
+  int count = 0;
+  for (const auto& row : rows) {
+    const auto* type = row.GetDict().FindString("type");
+    if (type && *type == "url") ++count;
+  }
+  return count;
+}
+
+// sql::Database needs compile-time tags and statements, hence the flag.
+std::optional<int> CountImportRows(const base::FilePath& file, bool history) {
+  base::ScopedTempDir temp;  // Outlives 'database'.
+  const auto path = CopyDatabaseForImport(file, temp);
+  sql::Database database(sql::DatabaseOptions().set_read_only(true).set_exclusive_locking(false),
+                         history ? sql::Database::Tag("History") : sql::Database::Tag("Web"));
+  if (!database.Open(path)) return std::nullopt;
+  sql::Statement query(history
+      ? database.GetUniqueStatement("SELECT COUNT(*) FROM urls WHERE last_visit_time > 0")
+      : database.GetUniqueStatement("SELECT COUNT(*) FROM autofill"));
+  if (!query.is_valid() || !query.Step()) return std::nullopt;
+  return query.ColumnInt(0);
+}
+
+// What a Chromium-family profile offers, with counts and short reasons.
+base::DictValue ChromiumCapabilities(const base::FilePath& path) {
+  base::DictValue caps;
+  auto set = [&](std::string_view key, std::string_view status, std::optional<int> count,
+                 std::string_view reason = {}) {
+    base::DictValue entry;
+    entry.Set("status", status);
+    if (count) entry.Set("count", *count);
+    if (!reason.empty()) entry.Set("reason", reason);
+    caps.Set(key, std::move(entry));
+  };
+  if (!base::PathExists(path.AppendASCII("Bookmarks")) &&
+      !base::PathExists(path.AppendASCII("AccountBookmarks"))) {
+    set("bookmarks", "not_found", std::nullopt);
+  } else if (const auto rows = ReadChromiumBookmarks(path)) {
+    const int count = CountBookmarkUrls(*rows);
+    set("bookmarks", count ? "available" : "not_found", count);
+  } else {
+    set("bookmarks", "blocked", std::nullopt, "unreadable");
+  }
+  const struct {
+    const char* key;
+    const char* file;
+    bool history;
+  } tables[] = {
+      {"history", "History", true},
+      {"autofill", "Web Data", false},
+  };
+  for (const auto& table : tables) {
+    const auto file = path.AppendASCII(table.file);
+    if (base::GetFileSize(file).value_or(0) <= 0) {
+      set(table.key, "not_found", std::nullopt);
+    } else if (const auto count = CountImportRows(file, table.history)) {
+      set(table.key, *count ? "available" : "not_found", *count);
+    } else {
+      set(table.key, "blocked", std::nullopt, "unreadable");
+    }
+  }
+  const auto session = LatestChromiumSession(path);
+  if (session.empty()) {
+    set("tabs", "not_found", std::nullopt);
+  } else {
+    base::File file(session, base::File::FLAG_OPEN | base::File::FLAG_READ);
+    std::array<uint8_t, 8> header;
+    const bool supported = file.IsValid() &&
+        file.ReadAtCurrentPos(header).value_or(0) == header.size() &&
+        IsSupportedChromiumSessionHeader(header);
+    file.Close();
+    const auto commands = supported ? ReadChromiumSessionCommands(path) : std::nullopt;
+    const auto tabs = commands ? ChromiumSessionTabsFromCommands(*commands) : std::nullopt;
+    if (!supported) {
+      set("tabs", "blocked", std::nullopt, "Encrypted session");
+    } else if (!tabs) {
+      set("tabs", "blocked", std::nullopt, "unreadable");
+    } else {
+      set("tabs", tabs->empty() ? "not_found" : "available", static_cast<int>(tabs->size()));
+    }
+  }
+  set("passwords", "csv", std::nullopt);
+  set("preferences", "unsupported", std::nullopt);
+  // Chromium keeps <User Data>\lockfile open (delete-on-close) while it runs.
+  caps.Set("running", base::PathExists(path.DirName().AppendASCII("lockfile")) ||
+                      base::PathExists(path.AppendASCII("lockfile")));
+  return caps;
+}
+
+// Drops rows whose URL the destination history already has at the same or a
+// later time, so importing the same source twice adds no visits.
+class SonectHistoryFilterTask : public history::HistoryDBTask {
+ public:
+  SonectHistoryFilterTask(history::URLRows rows,
+                          base::OnceCallback<void(history::URLRows, int)> done)
+      : rows_(std::move(rows)), done_(std::move(done)) {}
+  bool RunOnDBThread(history::HistoryBackend*, history::HistoryDatabase* db) override {
+    for (auto& row : rows_) {
+      history::URLRow existing;
+      if (db && db->GetRowForURL(row.url(), &existing) &&
+          existing.last_visit() >= row.last_visit()) {
+        ++skipped_;
+        continue;
+      }
+      kept_.push_back(std::move(row));
+    }
+    return true;
+  }
+  void DoneRunOnMainThread() override { std::move(done_).Run(std::move(kept_), skipped_); }
+
+ private:
+  history::URLRows rows_;
+  history::URLRows kept_;
+  int skipped_ = 0;
+  base::OnceCallback<void(history::URLRows, int)> done_;
+};
+
 base::Value ChangeBookmark(bookmarks::BookmarkModel& model,
                            const base::DictValue& change) {
   const auto* kind = change.FindString("kind");
@@ -1310,6 +1509,52 @@ base::ListValue ReadDownloads(content::DownloadManager* manager) {
   return rows;
 }
 }  // namespace
+
+// Counts what Chromium's importers write and routes bookmarks and history
+// through the same duplicate-skipping merge as the Chromium-profile reader.
+class SonectProfileWriter : public ProfileWriter {
+ public:
+  SonectProfileWriter(Profile* profile, base::WeakPtr<SouluMessageHandler> handler)
+      : ProfileWriter(profile), profile_(profile->GetWeakPtr()), handler_(std::move(handler)) {}
+
+  void AddPasswordForm(const password_manager::PasswordForm& form) override {
+    ProfileWriter::AddPasswordForm(form);
+    if (handler_) handler_->ImportRecord("passwords", 1, 0, 0);
+  }
+  void AddHistoryPage(const history::URLRows& page, history::VisitSource source) override {
+    if (handler_) handler_->ImportHistoryRows(profile_, page, source);
+  }
+  void AddBookmarks(const std::vector<user_data_importer::ImportedBookmarkEntry>& bookmarks,
+                    const std::u16string&) override {
+    auto* model = profile_ ? BookmarkModelFor(profile_.get()) : nullptr;
+    const auto rows = BookmarkRowsFromEntries(bookmarks);
+    BookmarkImportStats stats;
+    const bool added = model && ImportBookmarks(*model, rows, &stats);
+    if (!handler_) return;
+    if (added) {
+      handler_->ImportRecord("bookmarks", stats.added, stats.skipped, 0);
+    } else {
+      handler_->ImportRecord("bookmarks", 0, 0, CountBookmarkUrls(rows), "error",
+                             "The bookmarks could not be added");
+    }
+  }
+  void AddKeywords(TemplateURLService::OwnedTemplateURLVector template_urls,
+                   bool unique_on_host_and_path) override {
+    const int count = static_cast<int>(template_urls.size());
+    ProfileWriter::AddKeywords(std::move(template_urls), unique_on_host_and_path);
+    if (handler_) handler_->ImportRecord("preferences", count, 0, 0);
+  }
+  void AddAutocompleteFormDataEntries(
+      const std::vector<autofill::AutocompleteEntry>& entries) override {
+    ProfileWriter::AddAutocompleteFormDataEntries(entries);
+    if (handler_) handler_->ImportRecord("autofill", static_cast<int>(entries.size()), 0, 0);
+  }
+
+ private:
+  ~SonectProfileWriter() override = default;
+  base::WeakPtr<Profile> profile_;
+  base::WeakPtr<SouluMessageHandler> handler_;
+};
 
 SouluMessageHandler::SouluMessageHandler(BrowserWindowInterface* browser)
     : browser_(browser) {
@@ -1885,6 +2130,8 @@ void SouluMessageHandler::Request(const base::ListValue& args) {
     }
     base::DictValue progress;
     progress.Set("completedCategories", completed);
+    progress.Set("running", import_running_);
+    progress.Set("categories", import_report_.Clone());
     ok(base::Value(std::move(progress)));
     return;
   }
@@ -1897,6 +2144,17 @@ void SouluMessageHandler::Request(const base::ListValue& args) {
         browser_->GetProfile()->IsOffTheRecord()) {
       fail("This import file selection is unavailable");
       return;
+    }
+    if (const auto test_root = ImportTestRoot(); test_root && !portable) {
+      if (const auto* path = request->FindString("path")) {
+        const auto file = base::FilePath::FromUTF8Unsafe(*path);
+        if (!test_root->IsParent(file) || !base::PathExists(file)) {
+          fail("Test files must be inside SONECT_IMPORT_TEST_ROOT");
+          return;
+        }
+        ok(base::Value(RegisterImportFile(*kind, file)));
+        return;
+      }
     }
     auto* contents = web_ui()->GetWebContents();
     file_dialog_ = ui::SelectFileDialog::Create(
@@ -1992,6 +2250,7 @@ void SouluMessageHandler::Request(const base::ListValue& args) {
             std::vector<base::FilePath> firefox_paths;
             for (size_t i = 0; i < self->import_sources_->count(); ++i) {
               const auto& source = self->import_sources_->GetSourceProfileAt(i);
+              if (ImportTestRoot()) continue;
 #if BUILDFLAG(IS_WIN)
               // Internet Explorer is a Chromium leftover the CEF version never listed.
               if (source.importer_type == user_data_importer::TYPE_IE) continue;
@@ -2025,6 +2284,9 @@ void SouluMessageHandler::Request(const base::ListValue& args) {
                                   base::ListValue catalog, Discovery discovered) {
                   if (!self) return;
                   self->import_catalog_loading_ = false;
+                  // Keep a profile's token across catalog refreshes, so a second
+                  // page (onboarding and Settings) does not invalidate the first.
+                  auto previous = std::move(self->import_chromium_profiles_);
                   self->import_chromium_profiles_.clear();
                   self->import_firefox_sessions_ = std::move(discovered.second);
                   // Sonect keeps Chromium's default data folder, so its own profiles
@@ -2040,9 +2302,12 @@ void SouluMessageHandler::Request(const base::ListValue& args) {
                              source.source_path.DirName().value(), own_root.value()))) {
                       source.importer_name = u"Sonect";
                     }
-                    const std::string token = "chromium:" +
-                        base::NumberToString(self->import_catalog_generation_) + ":" +
-                        base::NumberToString(self->import_chromium_profiles_.size());
+                    const auto known = std::ranges::find_if(previous, [&](const auto& entry) {
+                      return entry.second.source_path == source.source_path;
+                    });
+                    const std::string token = known != previous.end() ? known->first :
+                        "chromium:" + base::NumberToString(self->import_catalog_generation_) +
+                        ":" + base::NumberToString(self->import_chromium_profiles_.size());
                     base::DictValue profile;
                     profile.Set("id", token);
                     profile.Set("name", source.profile);
@@ -2116,16 +2381,34 @@ void SouluMessageHandler::Request(const base::ListValue& args) {
       for (const auto& [name, flag] : kImportCategories) {
         if (request->FindBool(name).value_or(false)) selected |= flag;
       }
-      if (!selected || (selected & flags) != selected ||
-          ((selected & user_data_importer::PASSWORDS) &&
+      // A password CSV can ride along with a source that cannot provide passwords.
+      base::FilePath csv_attachment;
+      if (const auto* attachment = request->FindString("passwordsFile")) {
+        const auto file = import_files_.find(*attachment);
+        if (file == import_files_.end() || !attachment->starts_with("passwords:") ||
+            (flags & user_data_importer::PASSWORDS) || csv_file || tabs_file) {
+          fail("The attached password file is unavailable");
+          return;
+        }
+        csv_attachment = file->second;
+      }
+      if ((!selected && csv_attachment.empty()) || (selected & flags) != selected ||
+          (((selected & user_data_importer::PASSWORDS) || !csv_attachment.empty()) &&
            !request->FindBool("consent").value_or(false))) {
         fail("Select supported data and confirm any password import");
         return;
       }
+      if (!csv_attachment.empty()) selected |= user_data_importer::PASSWORDS;
       import_request_ = id.Clone();
       import_selected_ = selected;
       import_completed_ = 0;
       import_cancelled_ = false;
+      import_report_.clear();
+      import_running_.clear();
+      import_pending_writes_ = 0;
+      import_phase_done_ = false;
+      import_csv_attachment_ = csv_attachment;
+      import_target_.reset();
       manager->LoadProfileByPath(target_path, /*incognito=*/false,
           base::BindOnce([](base::WeakPtr<SouluMessageHandler> self, base::Value request_id,
                             user_data_importer::SourceProfile source, bool csv_file, bool tabs_file,
@@ -2141,6 +2424,7 @@ void SouluMessageHandler::Request(const base::ListValue& args) {
               self->Reply(request_id, false, base::Value("Destination profile could not be loaded"));
               return;
             }
+            self->import_target_ = target->GetWeakPtr();
             if (csv_file) {
               self->ImportPasswordFile(source.source_path, target);
               return;
@@ -2158,7 +2442,8 @@ void SouluMessageHandler::Request(const base::ListValue& args) {
               self->pending_firefox_session_ = source.source_path;
               self->pending_firefox_target_ = target->GetWeakPtr();
             }
-            const uint16_t native_items = self->import_selected_ & ~kImportOpenTabs;
+            const uint16_t native_items =
+                self->import_selected_ & source.services_supported & ~kImportOpenTabs;
             if (!native_items) {
               self->ImportEnded();
               return;
@@ -2167,8 +2452,19 @@ void SouluMessageHandler::Request(const base::ListValue& args) {
             self->import_host_->set_observer(self.get());
             self->import_host_->set_parent_window(window->GetNativeWindow());
             self->import_host_->StartImportSettings(source, target, native_items,
-                                                    new ProfileWriter(target));
+                new SonectProfileWriter(target, self));
           }, weak_factory_.GetWeakPtr(), id.Clone(), source_profile, csv_file, tabs_file));
+      return;
+    }
+    if (source_profile.importer_type == user_data_importer::TYPE_UNKNOWN &&
+        selected_file == import_files_.end()) {
+      base::ThreadPool::PostTaskAndReplyWithResult(
+          FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+          base::BindOnce(&ChromiumCapabilities, source_profile.source_path),
+          base::BindOnce([](base::WeakPtr<SouluMessageHandler> self, base::Value request_id,
+                            base::DictValue capabilities) {
+            if (self) self->Reply(request_id, true, base::Value(std::move(capabilities)));
+          }, weak_factory_.GetWeakPtr(), id.Clone()));
       return;
     }
     base::DictValue capabilities;
@@ -4195,16 +4491,7 @@ void SouluMessageHandler::FileSelected(const ui::SelectedFileInfo& file, int ind
     return;
   }
   if (!import_kind.empty()) {
-    std::erase_if(import_files_, [&](const auto& entry) {
-      return entry.first.starts_with(import_kind + ":");
-    });
-    const std::string token = import_kind + ":" + base::NumberToString(++import_file_generation_);
-    import_files_.emplace(token, file.path());
-    base::DictValue selection;
-    selection.Set("id", token);
-    selection.Set("kind", import_kind);
-    selection.Set("name", file.path().BaseName().AsUTF8Unsafe());
-    Reply(id, true, base::Value(std::move(selection)));
+    Reply(id, true, base::Value(RegisterImportFile(import_kind, file.path())));
     return;
   }
   if (!export_bookmarks) {
@@ -4363,7 +4650,11 @@ void SouluMessageHandler::SendState() {
 
 void SouluMessageHandler::ImportStarted() {}
 
-void SouluMessageHandler::ImportItemStarted(user_data_importer::ImportItem) {}
+void SouluMessageHandler::ImportItemStarted(user_data_importer::ImportItem item) {
+  for (const auto& [name, flag] : kImportCategories) {
+    if (flag == item) import_running_ = std::string(name);
+  }
+}
 
 void SouluMessageHandler::CancelImportForShutdown() {
   if (import_host_) {
@@ -4378,34 +4669,129 @@ void SouluMessageHandler::CancelImportForShutdown() {
   pending_firefox_session_.clear();
   pending_firefox_target_.reset();
   import_target_keep_alive_.reset();
+  import_history_tracker_.TryCancelAll();
 }
 
 void SouluMessageHandler::ImportItemEnded(user_data_importer::ImportItem item) {
   import_completed_ |= item;
+  for (const auto& [name, flag] : kImportCategories) {
+    if (flag == item) ImportRecord(name, 0, 0, 0);
+  }
+}
+
+void SouluMessageHandler::ImportRecord(std::string_view key, int imported, int skipped,
+                                       int failed, std::string_view status,
+                                       std::string_view message) {
+  auto* entry = import_report_.EnsureDict(key);
+  entry->Set("imported", entry->FindInt("imported").value_or(0) + imported);
+  entry->Set("skipped", entry->FindInt("skipped").value_or(0) + skipped);
+  entry->Set("failed", entry->FindInt("failed").value_or(0) + failed);
+  const auto* previous = entry->FindString("status");
+  if (!previous || (status != "ok" && *previous != "error")) entry->Set("status", status);
+  if (!message.empty()) entry->Set("message", message);
+}
+
+void SouluMessageHandler::ImportHistoryRows(base::WeakPtr<Profile> target, history::URLRows rows,
+                                            history::VisitSource source) {
+  auto* history = target && !target->GetPrefs()->GetBoolean(prefs::kSavingBrowserHistoryDisabled)
+      ? HistoryServiceFactory::GetForProfile(target.get(), ServiceAccessType::EXPLICIT_ACCESS)
+      : nullptr;
+  if (!history) {
+    ImportRecord("history", 0, 0, static_cast<int>(rows.size()), "error",
+                 "History is turned off in the destination profile");
+    return;
+  }
+  if (rows.empty()) {
+    ImportRecord("history", 0, 0, 0);
+    return;
+  }
+  ++import_pending_writes_;
+  history->ScheduleDBTask(FROM_HERE, std::make_unique<SonectHistoryFilterTask>(std::move(rows),
+      base::BindOnce([](base::WeakPtr<SouluMessageHandler> self, base::Value request_id,
+                        base::WeakPtr<Profile> target, history::VisitSource source,
+                        history::URLRows kept, int skipped) {
+        if (!self || self->import_request_ != request_id) return;
+        auto* history = target ? HistoryServiceFactory::GetForProfile(
+            target.get(), ServiceAccessType::EXPLICIT_ACCESS) : nullptr;
+        if (history && !kept.empty()) history->AddPagesWithDetails(kept, source);
+        self->ImportRecord("history", history ? static_cast<int>(kept.size()) : 0, skipped,
+                           history ? 0 : static_cast<int>(kept.size()));
+        --self->import_pending_writes_;
+        self->AdvanceImport();
+      }, weak_factory_.GetWeakPtr(), import_request_.Clone(), target, source)),
+      &import_history_tracker_);
+}
+
+base::DictValue SouluMessageHandler::RegisterImportFile(const std::string& kind,
+                                                        const base::FilePath& path) {
+  std::erase_if(import_files_, [&](const auto& entry) {
+    return entry.first.starts_with(kind + ":");
+  });
+  const std::string token = kind + ":" + base::NumberToString(++import_file_generation_);
+  import_files_.emplace(token, path);
+  base::DictValue selection;
+  selection.Set("id", token);
+  selection.Set("kind", kind);
+  selection.Set("name", path.BaseName().AsUTF8Unsafe());
+  return selection;
 }
 
 void SouluMessageHandler::ImportPasswordFile(const base::FilePath& path, Profile* target) {
+  import_running_ = "passwords";
   import_password_delegate_ = extensions::PasswordsPrivateDelegateFactory::GetForBrowserContext(
       target, /*create=*/true);
   if (!import_password_delegate_) {
-    ImportEnded();
+    ImportRecord("passwords", 0, 0, 0, "error", "The password manager is unavailable");
+    ImportPhaseEnded();
     return;
   }
   import_password_conflicts_ = 0;
+  import_password_known_ = 0;
+  // Chromium counts identical credentials as imported. Read the CSV first so
+  // rows whose site/username already exist can be reported as skipped.
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+      base::BindOnce([](base::FilePath path) {
+        std::string csv;
+        if (!base::ReadFileToStringWithMaxSize(path, &csv, 20 * 1024 * 1024)) csv.clear();
+        return csv;
+      }, path),
+      base::BindOnce(&SouluMessageHandler::StartPasswordFileImport, weak_factory_.GetWeakPtr(),
+                     import_request_.Clone(), path));
+}
+
+void SouluMessageHandler::StartPasswordFileImport(base::Value request_id, base::FilePath path,
+                                                   std::string csv) {
+  if (import_request_ != request_id || !import_password_delegate_) return;
   import_password_delegate_->GetSavedPasswordsList(base::BindOnce(
       [](base::WeakPtr<SouluMessageHandler> self, base::Value request_id,
-         base::FilePath path, const extensions::PasswordsPrivateDelegate::UiEntries&) {
+         base::FilePath path, std::string csv,
+         const extensions::PasswordsPrivateDelegate::UiEntries&) {
         if (!self || self->import_request_ != request_id || !self->import_password_delegate_) return;
         auto* presenter = self->import_password_delegate_->GetSavedPasswordsPresenter();
         if (!presenter) {
           self->import_password_delegate_.reset();
-          self->ImportEnded();
+          self->ImportRecord("passwords", 0, 0, 0, "error", "The password manager is unavailable");
+          self->ImportPhaseEnded();
           return;
+        }
+        auto key = [](const GURL& url, std::string_view username) {
+          return base::StrCat({url::Origin::Create(url).Serialize(), "\n", username});
+        };
+        std::set<std::string> existing;
+        for (const auto& entry : presenter->GetSavedPasswords())
+          existing.insert(key(entry.GetURL(), base::UTF16ToUTF8(entry.username)));
+        std::set<std::string> seen;
+        for (const auto& row : password_manager::CSVPasswordSequence(std::move(csv))) {
+          if (row.GetParseStatus() != password_manager::CSVPassword::Status::kOK ||
+              !row.GetURL().has_value()) continue;
+          const auto id = key(row.GetURL().value(), row.GetUsername());
+          if (existing.contains(id) && seen.insert(id).second) ++self->import_password_known_;
         }
         self->password_importer_ = std::make_unique<password_manager::PasswordImporter>(*presenter);
         self->password_importer_->Import(path, password_manager::PasswordForm::Store::kProfileStore,
             base::BindOnce(&SouluMessageHandler::OnPasswordFileImported, self));
-      }, weak_factory_.GetWeakPtr(), import_request_.Clone(), path));
+      }, weak_factory_.GetWeakPtr(), std::move(request_id), std::move(path), std::move(csv)));
 }
 
 void SouluMessageHandler::ImportChromiumProfile(const base::FilePath& directory, Profile* target) {
@@ -4415,6 +4801,7 @@ void SouluMessageHandler::ImportChromiumProfile(const base::FilePath& directory,
     std::optional<std::vector<autofill::AutocompleteEntry>> autocomplete;
     std::optional<ChromiumSessionCommands> session;
   };
+  import_running_ = "*";
   base::ThreadPool::PostTaskAndReplyWithResult(
       FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
       base::BindOnce([](base::FilePath directory, uint16_t selected) {
@@ -4429,23 +4816,42 @@ void SouluMessageHandler::ImportChromiumProfile(const base::FilePath& directory,
       base::BindOnce([](base::WeakPtr<SouluMessageHandler> self, base::Value request_id,
                         base::WeakPtr<Profile> target, Data data) {
         if (!self || self->import_request_ != request_id) return;
+        const uint16_t selected = self->import_selected_;
         std::optional<std::vector<GURL>> tabs;
         if (data.session) tabs = ChromiumSessionTabsFromCommands(*data.session);
-        if (target && data.history &&
-            !target->GetPrefs()->GetBoolean(prefs::kSavingBrowserHistoryDisabled)) {
-          if (auto* history = HistoryServiceFactory::GetForProfile(target.get(),
-                                                                  ServiceAccessType::EXPLICIT_ACCESS)) {
-            history->AddPagesWithDetails(*data.history, history::SOURCE_OS_MIGRATION_IMPORTED);
-            self->import_completed_ |= user_data_importer::HISTORY;
+        if (selected & user_data_importer::HISTORY) {
+          if (!data.history) {
+            self->ImportRecord("history", 0, 0, 0, "error",
+                               "Close the source browser and retry: its history is busy");
+          } else {
+            self->ImportHistoryRows(target, std::move(*data.history),
+                                    history::SOURCE_OS_MIGRATION_IMPORTED);
           }
         }
-        if (target && data.autocomplete &&
-            target->GetPrefs()->GetBoolean(autofill::prefs::kAutofillProfileEnabled)) {
-          auto writer = base::MakeRefCounted<ProfileWriter>(target.get());
-          writer->AddAutocompleteFormDataEntries(*data.autocomplete);
-          self->import_completed_ |= user_data_importer::AUTOFILL_FORM_DATA;
+        if (selected & user_data_importer::AUTOFILL_FORM_DATA) {
+          if (!data.autocomplete) {
+            self->ImportRecord("autofill", 0, 0, 0, "error",
+                               "Close the source browser and retry: its form data is busy");
+          } else if (target &&
+                     target->GetPrefs()->GetBoolean(autofill::prefs::kAutofillProfileEnabled)) {
+            auto writer = base::MakeRefCounted<ProfileWriter>(target.get());
+            writer->AddAutocompleteFormDataEntries(*data.autocomplete);
+            self->import_completed_ |= user_data_importer::AUTOFILL_FORM_DATA;
+            self->ImportRecord("autofill", static_cast<int>(data.autocomplete->size()), 0, 0);
+          } else {
+            self->ImportRecord("autofill", 0, 0, 0, "error",
+                               "Autofill is turned off in the destination profile");
+          }
+        }
+        if ((selected & kImportOpenTabs) && !tabs) {
+          self->ImportRecord("tabs", 0, 0, 0, "error", "The source session could not be read");
+        }
+        if (!(selected & user_data_importer::FAVORITES)) {
+          self->FinishChromiumProfileImport(target, std::move(tabs));
+          return;
         }
         if (!data.bookmarks) {
+          self->ImportRecord("bookmarks", 0, 0, 0, "error", "The bookmarks file could not be read");
           self->FinishChromiumProfileImport(target, std::move(tabs));
           return;
         }
@@ -4466,36 +4872,84 @@ void SouluMessageHandler::ApplyChromiumBookmarkRows(
         base::Milliseconds(100));
     return;
   }
-  if (model && ImportBookmarks(*model, rows)) import_completed_ |= user_data_importer::FAVORITES;
+  BookmarkImportStats stats;
+  if (model && ImportBookmarks(*model, rows, &stats)) {
+    import_completed_ |= user_data_importer::FAVORITES;
+    ImportRecord("bookmarks", stats.added, stats.skipped, 0);
+  } else {
+    ImportRecord("bookmarks", 0, 0, CountBookmarkUrls(rows), "error",
+                 "The bookmarks could not be added");
+  }
   FinishChromiumProfileImport(target, std::move(tabs));
 }
 
 void SouluMessageHandler::FinishChromiumProfileImport(
     base::WeakPtr<Profile> target, std::optional<std::vector<GURL>> tabs) {
-  if (!target || !tabs || tabs->empty()) {
-    if (target && tabs) import_completed_ |= kImportOpenTabs;
+  if (!(import_selected_ & kImportOpenTabs) || !target || !tabs) {
     ImportEnded();
     return;
   }
-  profiles::SwitchToProfile(target->GetPath(), /*always_create=*/false,
+  OpenImportedTabs(target->GetPath(), std::move(*tabs), 0);
+}
+
+// Opens imported URLs as background tabs, skipping those already open there.
+void SouluMessageHandler::OpenImportedTabs(const base::FilePath& target_path,
+                                           std::vector<GURL> urls, int skipped) {
+  import_running_ = "tabs";
+  if (urls.empty()) {
+    ImportRecord("tabs", 0, skipped, 0);
+    ImportPhaseEnded();
+    return;
+  }
+  profiles::SwitchToProfile(target_path, /*always_create=*/false,
       base::BindOnce([](base::WeakPtr<SouluMessageHandler> self, base::Value request_id,
-                        std::vector<GURL> urls, BrowserWindowInterface* window) {
+                        std::vector<GURL> urls, int skipped, BrowserWindowInterface* window) {
         if (!self || self->import_request_ != request_id) return;
-        if (window) {
-          bool completed = true;
-          for (const auto& url : urls) {
-            NavigateParams navigation(window, url, ui::PAGE_TRANSITION_LINK);
-            navigation.disposition = WindowOpenDisposition::NEW_BACKGROUND_TAB;
-            Navigate(&navigation);
-            completed &= navigation.navigated_or_inserted_contents != nullptr;
-          }
-          if (completed) self->import_completed_ |= kImportOpenTabs;
+        if (!window) {
+          self->ImportRecord("tabs", 0, skipped, static_cast<int>(urls.size()), "error",
+                             "No window is open for the destination profile");
+          self->ImportPhaseEnded();
+          return;
         }
-        self->ImportEnded();
-      }, weak_factory_.GetWeakPtr(), import_request_.Clone(), std::move(*tabs)));
+        // Skip URLs already open in any normal window of the destination
+        // profile, including background tabs that have not committed yet.
+        std::set<GURL> open;
+        ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
+            [&](BrowserWindowInterface* candidate) {
+              if (candidate->GetProfile() != window->GetProfile()) return true;
+              auto* strip = candidate->GetTabStripModel();
+              for (int i = 0; strip && i < strip->count(); ++i) {
+                auto* contents = strip->GetWebContentsAt(i);
+                if (!contents) continue;
+                open.insert(contents->GetVisibleURL());
+                open.insert(contents->GetLastCommittedURL());
+                auto& controller = contents->GetController();
+                if (auto* pending = controller.GetPendingEntry()) open.insert(pending->GetURL());
+              }
+              return true;
+            });
+        int imported = 0;
+        int failed = 0;
+        for (const auto& url : urls) {
+          if (!open.insert(url).second) {
+            ++skipped;
+            continue;
+          }
+          NavigateParams navigation(window, url, ui::PAGE_TRANSITION_LINK);
+          navigation.disposition = WindowOpenDisposition::NEW_BACKGROUND_TAB;
+          Navigate(&navigation);
+          if (navigation.navigated_or_inserted_contents) ++imported;
+          else ++failed;
+        }
+        if (imported || !failed) self->import_completed_ |= kImportOpenTabs;
+        self->ImportRecord("tabs", imported, skipped, failed,
+                           failed ? (imported ? "partial" : "error") : "ok");
+        self->ImportPhaseEnded();
+      }, weak_factory_.GetWeakPtr(), import_request_.Clone(), std::move(urls), skipped));
 }
 
 void SouluMessageHandler::ImportTabsFile(const base::FilePath& path, Profile* target) {
+  import_running_ = "tabs";
   import_tabs_parser_ = base::SequenceBound<SonectTabsHtmlParser>(
       base::ThreadPool::CreateSequencedTaskRunner({base::MayBlock(), base::TaskPriority::USER_VISIBLE}));
   import_tabs_parser_.AsyncCall(&SonectTabsHtmlParser::Parse).WithArgs(
@@ -4506,7 +4960,8 @@ void SouluMessageHandler::ImportTabsFile(const base::FilePath& path, Profile* ta
             if (!self || self->import_request_ != request_id) return;
             self->import_tabs_parser_.Reset();
             if (!parsed) {
-              self->ImportEnded();
+              self->ImportRecord("tabs", 0, 0, 0, "error", "The HTML file could not be read");
+              self->ImportPhaseEnded();
               return;
             }
             std::vector<GURL> urls;
@@ -4521,43 +4976,14 @@ void SouluMessageHandler::ImportTabsFile(const base::FilePath& path, Profile* ta
                 continue;
               }
               if (urls.size() == 500) {
-                self->import_target_keep_alive_.reset();
-                self->import_request_ = base::Value();
-                self->Reply(request_id, false, base::Value("The HTML file contains more than 500 tabs"));
+                self->ImportRecord("tabs", 0, 0, 0, "error",
+                                   "The HTML file contains more than 500 tabs");
+                self->ImportPhaseEnded();
                 return;
               }
               urls.push_back(entry.url);
             }
-            profiles::SwitchToProfile(target_path, /*always_create=*/false,
-                base::BindOnce([](base::WeakPtr<SouluMessageHandler> self, base::Value request_id,
-                                  std::vector<GURL> urls, int skipped, BrowserWindowInterface* window) {
-                  if (!self || self->import_request_ != request_id) return;
-                  if (!window) {
-                    self->ImportEnded();
-                    return;
-                  }
-                  int imported = 0;
-                  for (const auto& url : urls) {
-                    NavigateParams navigation(window, url, ui::PAGE_TRANSITION_LINK);
-                    navigation.disposition = WindowOpenDisposition::NEW_BACKGROUND_TAB;
-                    Navigate(&navigation);
-                    if (navigation.navigated_or_inserted_contents) ++imported;
-                  }
-                  const auto failed = static_cast<int>(urls.size()) - imported;
-                  base::DictValue category;
-                  category.Set("status", failed ? "partial" : "ok");
-                  category.Set("imported", imported);
-                  category.Set("skipped", skipped);
-                  category.Set("failed", failed);
-                  base::DictValue categories;
-                  categories.Set("tabs", std::move(category));
-                  base::DictValue report;
-                  report.Set("status", failed ? (imported ? "partial" : "error") : "ok");
-                  report.Set("categories", std::move(categories));
-                  self->import_target_keep_alive_.reset();
-                  self->import_request_ = base::Value();
-                  self->Reply(request_id, true, base::Value(std::move(report)));
-                }, self, std::move(request_id), std::move(urls), skipped));
+            self->OpenImportedTabs(target_path, std::move(urls), skipped);
           }, weak_factory_.GetWeakPtr(), import_request_.Clone(), target->GetPath())));
 }
 
@@ -4565,32 +4991,32 @@ void SouluMessageHandler::OnPasswordFileImported(const password_manager::ImportR
   using ImportResults = password_manager::ImportResults;
   if (result.status == ImportResults::CONFLICTS && !result.displayed_entries.empty() &&
       !import_password_conflicts_) {
+    // Existing site/username pairs are kept; conflicting rows are skipped.
     import_password_conflicts_ = result.displayed_entries.size();
     password_importer_->ContinueImport({},
         base::BindOnce(&SouluMessageHandler::OnPasswordFileImported, weak_factory_.GetWeakPtr()));
     return;
   }
   const bool success = result.status == ImportResults::SUCCESS;
-  const auto invalid = result.displayed_entries.size();
-  base::DictValue category;
-  category.Set("status", success ? "ok" : "error");
-  category.Set("imported", static_cast<int>(result.number_imported));
-  category.Set("skipped", static_cast<int>(import_password_conflicts_));
-  category.Set("failed", static_cast<int>(invalid));
-  base::DictValue categories;
-  categories.Set("passwords", std::move(category));
-  base::DictValue report;
-  report.Set("status", success ? (invalid ? "partial" : "ok") : "error");
-  report.Set("categories", std::move(categories));
+  const int invalid = static_cast<int>(result.displayed_entries.size());
+  if (success) import_completed_ |= user_data_importer::PASSWORDS;
+  // Known site/username rows are either conflicts (kept, reported above) or
+  // identical credentials that Chromium still counts as imported.
+  const int identical = static_cast<int>(import_password_known_ > import_password_conflicts_
+      ? import_password_known_ - import_password_conflicts_ : 0);
+  const int imported = std::max(0, static_cast<int>(result.number_imported) - identical);
+  ImportRecord("passwords", imported,
+               static_cast<int>(import_password_conflicts_) +
+                   (static_cast<int>(result.number_imported) - imported), invalid,
+               success ? (invalid ? "partial" : "ok") : "error",
+               success ? std::string_view() : "The CSV file could not be imported");
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE, base::BindOnce(
-      [](base::WeakPtr<SouluMessageHandler> self, base::Value request_id, base::DictValue report) {
+      [](base::WeakPtr<SouluMessageHandler> self, base::Value request_id) {
         if (!self || self->import_request_ != request_id) return;
         self->password_importer_.reset();
         self->import_password_delegate_.reset();
-        self->import_target_keep_alive_.reset();
-        self->import_request_ = base::Value();
-        self->Reply(request_id, true, base::Value(std::move(report)));
-      }, weak_factory_.GetWeakPtr(), import_request_.Clone(), std::move(report)));
+        self->ImportPhaseEnded();
+      }, weak_factory_.GetWeakPtr(), import_request_.Clone()));
 }
 
 void SouluMessageHandler::ImportEnded() {
@@ -4603,25 +5029,65 @@ void SouluMessageHandler::ImportEnded() {
         base::BindOnce(&ReadFirefoxSessionTabs, firefox_path),
         base::BindOnce([](base::WeakPtr<SouluMessageHandler> self, base::Value request_id,
                           base::WeakPtr<Profile> target, std::optional<std::vector<GURL>> urls) {
-          if (self && self->import_request_ == request_id)
-            self->FinishChromiumProfileImport(target, std::move(urls));
+          if (!self || self->import_request_ != request_id) return;
+          if (!target || !urls) {
+            self->ImportRecord("tabs", 0, 0, 0, "error", "The source session could not be read");
+            self->ImportPhaseEnded();
+            return;
+          }
+          self->OpenImportedTabs(target->GetPath(), std::move(*urls), 0);
         }, weak_factory_.GetWeakPtr(), import_request_.Clone(), firefox_target));
     return;
   }
+  ImportPhaseEnded();
+}
+
+void SouluMessageHandler::ImportPhaseEnded() {
+  import_phase_done_ = true;
+  AdvanceImport();
+}
+
+// One run is the main source, then an attached password CSV. The reply waits
+// for queued history writes so its counts are final.
+void SouluMessageHandler::AdvanceImport() {
+  if (import_request_.is_none() || !import_phase_done_ || import_pending_writes_ > 0) return;
+  if (!import_cancelled_ && !import_csv_attachment_.empty() && import_target_) {
+    import_phase_done_ = false;
+    ImportPasswordFile(std::exchange(import_csv_attachment_, base::FilePath()),
+                       import_target_.get());
+    return;
+  }
+  ReplyImport();
+}
+
+void SouluMessageHandler::ReplyImport() {
   import_target_keep_alive_.reset();
-  const bool all_completed = import_completed_ == import_selected_;
-  base::DictValue result;
-  result.Set("status", import_cancelled_ ? "cancelled" :
-      all_completed ? "ok" : import_completed_ ? "partial" : "error");
+  import_csv_attachment_.clear();
+  import_running_.clear();
+  import_target_.reset();
+  int succeeded = 0;
+  int unfinished = 0;
   base::DictValue categories;
   for (const auto& [name, flag] : kImportCategories) {
     if (!(import_selected_ & flag)) continue;
-    base::DictValue category;
-    category.Set("status", (import_completed_ & flag) ? "ok" :
-        import_cancelled_ ? "cancelled" : "error");
+    const auto* reported = import_report_.FindDict(name);
+    base::DictValue category = reported ? reported->Clone() : base::DictValue();
+    if (!category.FindString("status")) {
+      category.Set("status", (import_completed_ & flag) ? "ok"
+                             : import_cancelled_ ? "cancelled" : "error");
+    }
+    for (const auto* key : {"imported", "skipped", "failed"}) {
+      if (!category.FindInt(key)) category.Set(key, 0);
+    }
+    if (*category.FindString("status") == "ok") ++succeeded;
+    else ++unfinished;
     categories.Set(name, std::move(category));
   }
+  base::DictValue result;
+  result.Set("status", import_cancelled_ ? "cancelled" : !unfinished ? "ok"
+                       : succeeded ? "partial" : "error");
   result.Set("categories", std::move(categories));
+  import_report_.clear();
   auto request = std::exchange(import_request_, base::Value());
   Reply(request, true, base::Value(std::move(result)));
   ScheduleState();
