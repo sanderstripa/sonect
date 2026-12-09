@@ -528,7 +528,6 @@ def plan(source):
         '#include "components/prefs/pref_service.h"\n'
         '#endif')
     history_assets = (
-        "fonts/Onest-Medium.ttf", "fonts/Onest-Regular.ttf", "fonts/Onest-SemiBold.ttf",
         "history-icon.svg", "history-native.js", "history-site.svg", "history.css", "history.html",
         "history.js", "typography.css", "typography.js",
     )
@@ -653,7 +652,6 @@ void ProxyConfigMonitor::SetSonectProxyConfig(
         '#include "chrome/grit/webui_browser_resources.h"\n'
         '#endif')
     home_assets = (
-        "fonts/Onest-Medium.ttf", "fonts/Onest-Regular.ttf", "fonts/Onest-SemiBold.ttf",
         "geometry.css", "home-i18n.js", "home-native.js", "home.css", "home.html", "home.js",
         "providers/google.png", "providers/perplexity.ico", "select-control.css", "select-control.js", "sonect-home.png",
         "typography.css", "typography.js",

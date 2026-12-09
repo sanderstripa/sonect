@@ -1,19 +1,11 @@
 // Only explicitly linked Sonect pages run this; never inject into web content.
-// Hold the first visible frame until all real faces are available, including Cyrillic.
-window.sonectTypographyReady = Promise.all([400,500,600].map(weight =>
-  document.fonts.load(`${weight} 14px Onest`, 'Aa Ёё Йй Жж Щщ Ыы Дд Лл 0123456789 @/:;()[]—+%')
-)).then(faces => {
-  if (faces.some(face => !face.length)) throw new Error('Bundled Onest face unavailable');
+// Sonect pages use the system UI font (as Chromium does); nothing to load.
+window.sonectTypographyReady = Promise.resolve().then(() => {
   document.documentElement.classList.add('typography-ready');
   return true;
-}).catch(error => {
-  // A broken package must not quietly present a different UI font.
-  console.error('Sonect typography initialization failed', error);
-  document.documentElement.dataset.typographyError = String(error);
-  throw error;
 });
 
-// Native title bubbles cannot select a page's private @font-face. Own pages
+// Native title bubbles do not follow page styling. Own pages
 // use one semantic tooltip and ARIA; never leave a competing native title.
 const sonectNormalizeTitles=root=>{
   const nodes=[...(root.matches?.('[title]')?[root]:[]),...root.querySelectorAll('[title]')];
@@ -33,7 +25,7 @@ new MutationObserver(records=>{for(const r of records){if(r.type==='attributes')
     owner=null;
   };
   const show=(node)=>{
-    if(!node||node===owner||node.closest('.reader-article'))return;
+    if(!node||node===owner||node.closest('.reader-article')||window.sonectTabHoverCard?.handles(node))return;
     hide();owner=node;previousDescription=node.getAttribute('aria-describedby');
     timer=setTimeout(()=>{
       const label=node.dataset.tooltip||node.title;if(!node.isConnected||!label)return hide();

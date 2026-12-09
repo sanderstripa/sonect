@@ -1,9 +1,4 @@
-@font-face {
-  font-family: Inter;
-  src: url("fonts/Inter.woff2") format("woff2");
-  font-weight: 100 900;
-  font-display: block;
-}
+
 
 /* The reserved column follows the native content margin. Caption controls keep
    their existing right edge while the toolbar gets the remaining width. */
@@ -59,7 +54,7 @@ body .sonect-bookmarks-sidebar {
   border: 0;
   box-shadow: inset -1px 0 var(--line);
   color: var(--text);
-  font-family: Inter, "Segoe UI Emoji", "Segoe UI Symbol", sans-serif;
+  font-family: var(--font-ui, system-ui, "Segoe UI", sans-serif);
   line-height: 1.35;
   font-size: 13px;
 }

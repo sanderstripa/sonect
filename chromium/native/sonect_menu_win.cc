@@ -26,22 +26,13 @@ std::wstring MenuLabel(const std::wstring& input) {
 }
 namespace {
 HFONT MenuFont(UINT dpi) {
-  static const bool registered = [] {
-    auto bytes = ui::ResourceBundle::GetSharedInstance().LoadDataResourceBytes(
-        IDR_WEBUI_BROWSER_SOULU_FONTS_ONEST_MEDIUM_TTF);
-    DWORD count = 0;
-    return bytes && AddFontMemResourceEx(
-                        const_cast<unsigned char*>(bytes->front()),
-                        static_cast<DWORD>(bytes->size()), nullptr, &count) &&
-           count > 0;
-  }();
   static base::NoDestructor<std::map<UINT, HFONT>> fonts;
   auto& font = (*fonts)[dpi];
   if (!font) {
     font = CreateFontW(-MulDiv(12, dpi, 96), 0, 0, 0, 500, FALSE, FALSE, FALSE,
                        DEFAULT_CHARSET, OUT_TT_ONLY_PRECIS, CLIP_DEFAULT_PRECIS,
                        CLEARTYPE_QUALITY, DEFAULT_PITCH,
-                       registered ? L"Onest" : L"Segoe UI");
+                       L"Segoe UI");
   }
   return font;
 }
