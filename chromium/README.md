@@ -1,4 +1,4 @@
-﻿# Sonect on native Chromium
+# Sonect on native Chromium
 
 Sonect runs on **native Chromium 156.0.8078.48** (not an embedded framework).
 This directory is the source overlay that turns a pinned Chromium checkout into
@@ -6,7 +6,7 @@ Sonect: the Sonect interface is registered as a trusted WebUI surface in
 Chromium's own (Webium) browser window, and native handlers connect it to the
 browser.
 
-**Status:** Sonect 1.0.89 Preview is built from this overlay. It is a Preview;
+**Status:** Sonect 1.0.90 Preview is built from this overlay. It is a Preview;
 see "Known limitations" below.
 
 ## How it works
