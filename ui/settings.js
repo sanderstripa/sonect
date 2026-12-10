@@ -155,7 +155,7 @@ for(const kind of ['startup','newTab','home']){const n=$('control-settings-'+kin
     address.append(icon('vpn'),el('span','sonect.com'),configurable('showFavorites','favorite'));
     const downloads=fixed('download','Загрузки','Downloads');
     strip.append(fixed('sidebar','Боковая панель','Sidebar'),fixed('back','Назад','Back'),
-      configurable('showHome','startup'),address,configurable('vpnToolbarVisible','connect'),
+      configurable('showHome','startup'),configurable('vpnToolbarVisible','connect'),address,
       downloads,fixed('add','Новая вкладка','New tab'),fixed('more','Меню','Menu'));
     const legend=el('div',undefined,'interface-toolbar-legend');
     for(const [kind,ru,en] of [
