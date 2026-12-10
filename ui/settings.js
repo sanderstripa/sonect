@@ -17,8 +17,16 @@
   const permissionNames=[['geolocation','Геолокация','Location'],['camera','Камера','Camera'],['microphone','Микрофон','Microphone'],['notifications','Уведомления','Notifications'],['sound','Звук','Sound'],['popups','Всплывающие окна','Pop-ups'],['downloads','Автоматические загрузки','Automatic downloads']];
   const sections=[
     {id:'general',ru:'Общие',en:'General',hint:'Язык и основные настройки Sonect.',enHint:'Language and basic Sonect settings.',groups:[group('Язык и система','Language and system',[row('language','Язык интерфейса','Interface language','select',[opt('ru','Русский'),opt('en','English')],'Язык меню, настроек и элементов интерфейса Sonect.','Language of Sonect menus, settings and interface.'),action('defaultBrowser','Браузер по умолчанию','Default browser')])]},
-    {id:'interface',ru:'Интерфейс',en:'Interface',hint:'Внешний вид и элементы браузера.',enHint:'Appearance and browser controls.',groups:[group('Внешний вид','Appearance',[row('theme','Тема','Theme','segments',[opt('system','Системная','System'),opt('light','Светлая','Light'),opt('dark','Тёмная','Dark')],'','', 'settings','тёмная темная светлая dark light'),row('layout','Режим панели','Toolbar mode','segments',[opt('adaptive','Основная','Main'),opt('compact','Компактная','Compact')])]),group('Элементы панели','Toolbar items',[...[
-      ['showSidebar','Боковая панель','Sidebar'],['showBack','Назад','Back'],['showHome','Домашняя страница','Home button'],['showFavorites','Закладки','Bookmarks'],['showNewTab','Новая вкладка','New tab'],['showDownloads','Загрузки','Downloads'],['vpnToolbarVisible','Кнопка VPN','VPN button']].map(a=>row(...a)),row('addressPosition','Расположение адресной строки','Address position','select',[opt('left','Слева','Left'),opt('center','По центру','Centered')]),row('downloadsMode','Кнопка загрузок','Downloads button','select',[opt('always','Всегда показывать','Always show'),opt('dynamic','Во время загрузки','During downloads')])])]},
+    {id:'interface',ru:'Интерфейс',en:'Interface',hint:'Внешний вид и элементы браузера.',enHint:'Appearance and browser controls.',groups:[
+      group('Внешний вид','Appearance',[row('theme','Тема','Theme','segments',[opt('system','Системная','System'),opt('light','Светлая','Light'),opt('dark','Тёмная','Dark')],'','', 'settings','тёмная темная светлая dark light')]),
+      group('Режим панели','Toolbar mode',[row('layout','Режим панели','Toolbar mode','segments',[opt('adaptive','Основная','Main'),opt('compact','Компактная','Compact')])]),
+      group('Элементы панели','Toolbar items',[
+        row('showHome','Кнопка домашней страницы','Home button','toolbarIcon'),
+        row('showFavorites','Кнопка избранного','Favorites button','toolbarIcon',[],'','','settings','закладки bookmarks'),
+        row('vpnToolbarVisible','Кнопка VPN','VPN button','toolbarIcon'),
+        row('downloadsMode','Кнопка загрузок','Downloads button','segments',[opt('always','Всегда','Always'),opt('dynamic','Во время загрузки','During downloads')],'Отображение на панели браузера','Visibility in the browser toolbar')
+      ])
+    ]},
     {id:'tabs',ru:'Вкладки и страницы',en:'Tabs and pages',hint:'Вкладки, запуск и страницы браузера.',enHint:'Tabs, startup and browser pages.',groups:[group('Страницы','Pages',[
       row('startupMode','Продолжать с предыдущего места','Continue where you left off','toggle',[],'','','settings','запуск при запуске продолжить предыдущее место startup'),
       withField(row('startupPage','Открывать при запуске','Open on startup','segments',pageOptions,'','','settings','запуск при запуске страница sonect пустая свой адрес startup'),'startupMode'),
@@ -28,7 +36,12 @@
       row('homeMode','Домашняя страница','Home page','segments',pageOptions,'','','settings','страница sonect пустая свой адрес'),
       row('homeUrl','Адрес для домашней страницы','Home page address','url')]),group('Погода','Weather',[row('homeWeatherMode','Местоположение','Location','select',[opt('automatic','Автоматически','Automatic'),opt('configured','Указанный город','Selected city')],'Автоматическое определение использует разрешённую геолокацию Windows.','Automatic location uses permitted Windows geolocation.'),row('homeWeatherCity','Город','City','text'),row('homeWeatherUnits','Единицы температуры','Temperature units','select',[opt('celsius','Цельсий','Celsius'),opt('fahrenheit','Фаренгейт','Fahrenheit')]),action('weatherPermission','Доступ к геолокации для погоды','Weather location permission'),action('weatherCredits','Источники погоды','Weather sources')])]},
     {id:'search',ru:'Поиск',en:'Search',hint:'Поисковая система и адресная строка.',enHint:'Search engine and address bar.',groups:[group('Адресная строка','Address bar',[row('searchEngine','Поисковая система','Search engine','select',[opt('google','Google'),opt('yandex','Яндекс','Yandex'),opt('bing','Bing'),opt('duckduckgo','DuckDuckGo')]),row('addressOpenMode','Открывать введённый адрес','Open entered address','select',[opt('current','В текущей вкладке','In current tab'),opt('newIfOccupied','В новой, если текущая занята','In new tab when occupied')])])]},
-    {id:'bookmarks',ru:'Закладки',en:'Bookmarks',hint:'Панель и отображение закладок.',enHint:'Bookmarks bar and display.',groups:[group('Панель закладок','Bookmarks bar',[row('bookmarksBarMode','Панель закладок','Bookmarks bar','select',[opt('always','Всегда показывать','Always show'),opt('newTab','На странице новой вкладки','On the new tab page'),opt('home','На домашней странице','On the home page'),opt('auto','При наведении','On hover'),opt('never','Не показывать','Hidden')]),row('bookmarksIconsOnly','Показывать только иконки','Show icons only')])]},
+    {id:'bookmarks',groups:[group('Панель закладок','Bookmarks bar',[
+      row('bookmarksBarMode','Когда показывать панель','When to show the bar','bookmarkPreview',[
+        opt('always','Всегда показывать','Always show'),opt('newTab','Только на новой вкладке','On the new tab page'),opt('never','Не показывать','Hidden')
+      ]),
+      row('bookmarksIconsOnly','Показывать только иконки','Show icons only','toggle',[],'Без названий сайтов и папок','Hide site and folder names')
+    ])]},
     {id:'sites',ru:'Веб-сайты',en:'Websites',hint:'Разрешения, данные и содержимое сайтов.',enHint:'Permissions, data and site content.',groups:[group('Разрешения','Permissions',permissionNames.map(([key,ru,en])=>row(key,ru,en,'select',key==='sound'?[opt(0,'Разрешать','Allow'),opt(1,'Приглушать','Mute'),opt(2,'Блокировать','Block')]:[opt(0,'Разрешать','Allow'),opt(1,'Спрашивать','Ask'),opt(2,'Блокировать','Block')],'','', 'permissions'))),group('Исключения сайтов','Site exceptions',[action('exceptions','Исключения разрешений','Permission exceptions')]),group('Блокировка рекламы','Ad blocking',[row('contentBlocking','Блокировать рекламу','Block ads','toggle',[],'Блокировка рекламных запросов и трекеров, скрытие рекламных контейнеров.','Blocks advertising and tracking requests and hides advertising containers.','blocking'),action('adblockExceptions','Разрешить рекламу на выбранных сайтах','Allow ads on selected sites'),action('adblockFilters','Списки фильтров','Filter lists')]),group('Режим чтения','Reader mode',[
       row('theme','Тема чтения','Reader theme','select',[opt('light','Светлая','Light'),opt('sepia','Сепия','Sepia'),opt('gray','Серая','Gray'),opt('dark','Тёмная','Dark')],'','','reader','reader режим чтения'),row('font','Шрифт','Font','select',[opt('system','Системный','System'),opt('sans','Без засечек','Sans-serif'),opt('serif','С засечками','Serif')],'','','reader'),row('size','Размер текста','Text size','select',[14,16,18,20,22,24,26,28,30,32].map(v=>opt(v,String(v))),'','','reader'),row('width','Ширина текста','Text width','select',[opt(0,'Узкая','Narrow'),opt(1,'Средняя','Medium'),opt(2,'Широкая','Wide')],'','','reader'),row('spacing','Межстрочный интервал','Line spacing','select',[opt(0,'Обычный','Normal'),opt(1,'Свободный','Relaxed'),opt(2,'Широкий','Wide')],'','','reader'),row('images','Показывать изображения','Show images','toggle',[],'','','reader')]),group('Sonect Translate','Sonect Translate',[row('translationTarget','Язык локального перевода','Local translation language','select',[opt('ru','Русский','Russian'),opt('en','Английский','English')],'Текст остаётся на устройстве. Правила языков и сайтов доступны в панели перевода.','Text stays on your device. Language and site rules are available in the translation panel.')]),group('Данные сайтов','Site data',[action('siteData','Очистить данные сайта…','Clear site data…')])]},
     {id:'profiles',ru:'Профили и данные',en:'Profiles and data',hint:'Профили, пароли и импорт данных.',enHint:'Profiles, passwords and data import.',groups:[group('История и очистка','History and clearing',[row('saveHistory','Сохранять историю браузера','Save browsing history'),row('historyGroupDays','Группировать историю по дням','Group history by day'),row('historyDefaultFilter','Начальный период истории','Default history period','select',[opt('all','Все записи','All visits'),opt('today','Сегодня','Today'),opt('yesterday','Вчера','Yesterday'),opt('week','Последние 7 дней','Last 7 days'),opt('older','Более старые','Older visits')]),action('history','Открыть историю','Open history'),action('clearData','Очистить данные браузера…','Clear browsing data…')]),group('Профили','Profiles',[action('profileList','Текущий профиль и другие профили','Current and other profiles'),action('createProfile','Создать профиль','Create profile')]),group('Пароли','Passwords',[{...action('passwords','Открыть менеджер паролей','Open password manager'),tags:'пароль логин password'}]),group('Импорт данных','Import data',[row('import','Из другого браузера','From another browser','action',[],'Закладки, история, автозаполнение и вкладки','Bookmarks, history, autofill and tabs','settings','импорт chrome edge firefox яндекс браузер перенести'),row('importFile','Из файла','From a file','action',[],'Закладки HTML, пароли CSV или вкладки HTML','HTML bookmarks, CSV passwords or HTML tabs','settings','импорт файл html csv закладки пароли вкладки')]),group('Инкогнито','Incognito',[action('incognito','Открыть вкладку инкогнито','Open incognito tab')])]},
@@ -40,10 +53,6 @@
   const old=Object.fromEntries(sections.map(s=>[s.id,s]));
   old.general.groups.push({...old.downloads.groups[0],ru:'Загрузки',en:'Downloads'});
   old.interface.groups.push(...old.bookmarks.groups);
-  old.interface.groups[1].rows.find(r=>r.key==='showDownloads').ru='Показывать загрузки на панели';
-  old.interface.groups[1].rows.find(r=>r.key==='showDownloads').en='Show downloads on toolbar';
-  old.interface.groups[1].rows.find(r=>r.key==='downloadsMode').ru='Когда показывать кнопку загрузок';
-  old.interface.groups[1].rows.find(r=>r.key==='downloadsMode').en='When to show downloads button';
   old.tabs.id='startup';old.tabs.ru='Запуск и главная';old.tabs.en='Startup and home';
   old.sites.id='privacy';old.sites.ru='Конфиденциальность и защита';old.sites.en='Privacy and security';
   old.sites.hint='Разрешения, реклама и сохранённые данные.';old.sites.enHint='Permissions, ads and stored data.';
@@ -99,18 +108,20 @@
         current=clone(persisted);
         if(!result.ok){render();throw Error(result.error);}
         document.body.dataset.theme=current.settings.theme;
+        updateConditional();
       }
       if(!result.ok)throw Error(result.error);
     }).catch(report);
     return queue;
   }
   function updateConditional(){
+    interfacePreview?.();
     const managed=current.settings.performanceMode!=='balanced';
     {const startup=current.settings.startupMode;if(startup!=='continue')lastStartupPage=startup;const toggle=$('startupMode');if(toggle)toggle.checked=startup==='continue';
       for(const [id,mode] of [['startupPage',startup==='continue'?lastStartupPage:startup],['newTabMode',current.settings.newTabMode],['homeMode',current.settings.homeMode]]){const n=$('control-settings-'+id);if(!n)continue;if(id==='startupPage')n.hidden=startup==='continue';for(const radio of n.querySelectorAll('input[type=radio]'))radio.checked=radio.value===mode;}}
     const freeze=$('freezeBackgroundTabs');if(freeze)freeze.disabled=managed;
     const timeout=$('backgroundTabTimeout');if(timeout)timeout.disabled=managed||!current.settings.freezeBackgroundTabs;
-for(const kind of ['startup','newTab','home']){const n=$('control-settings-'+kind+'Url');if(n){const inactive=current.settings[kind+'Mode']!=='custom';n.hidden=inactive;n.querySelector('input').disabled=inactive;n.querySelector('.search-mode-note')?.remove();}}const n=$('control-settings-bookmarksIconsOnly');if(n){const hidden=current.settings.bookmarksBarPosition==='hidden';n.querySelector('input').disabled=hidden;let note=n.querySelector('small');if(!note){note=el('small');n.querySelector('span').append(note);}note.textContent=hidden?t('Недоступно, пока панель закладок отключена.','Unavailable while the bookmarks bar is hidden.'):'';}}
+for(const kind of ['startup','newTab','home']){const n=$('control-settings-'+kind+'Url');if(n){const inactive=current.settings[kind+'Mode']!=='custom';n.hidden=inactive;n.querySelector('input').disabled=inactive;n.querySelector('.search-mode-note')?.remove();}}const n=$('control-settings-bookmarksIconsOnly');if(n){n.querySelector('input').checked=current.settings.bookmarksIconsOnly===true;}}
   function button(text,fn,cls){const b=el('button',text,cls);b.type='button';b.onclick=()=>Promise.resolve().then(fn).catch(report);return b;}
   function render(){window.sonectMotion.cancel();if(!current)return;const english=current.settings.language==='en';document.documentElement.lang=english?'en':'ru';document.title=t('Настройки','Settings');document.body.dataset.theme=current.settings.theme;$('closeSettings').setAttribute('aria-label',t('Закрыть настройки','Close settings'));const activeSection=sections.find(s=>s.id===section);$('settingsTitle').textContent=activeSection?t(activeSection.ru,activeSection.en):t('Настройки','Settings');$('settingsSearch').placeholder=t('Поиск в настройках','Search settings');$('settingsSearch').setAttribute('aria-label',$('settingsSearch').placeholder);$('clearSearch').title=t('Очистить поиск','Clear search');$('clearSearch').setAttribute('aria-label',$('clearSearch').title);$('closeAction').setAttribute('aria-label',t('Закрыть','Close'));$('sectionNav').setAttribute('aria-label',t('Разделы настроек','Settings sections'));$('settingsContent').setAttribute('aria-label',t('Настройки','Settings'));
     $('homeCards').replaceChildren();$('sectionNav').replaceChildren();const all=button('',()=>openSection(''),'nav-item');all.append(icon('all'),el('span',t('Все настройки','All settings')));all.title=t('Все настройки','All settings');all.setAttribute('aria-label',all.title);$('sectionNav').append(all);
@@ -121,9 +132,140 @@ for(const kind of ['startup','newTab','home']){const n=$('control-settings-'+kin
     }
     renderSection();showSearch();status();resizePanel();
   }
-  function renderSection(){const content=$('sectionContent');content.replaceChildren();const s=sections.find(x=>x.id===section);if(!s)return;const h=el('header',undefined,'section-heading');const words=el('div');words.append(el('p',t(s.hint,s.enHint)));h.append(icon(s.id),words);content.append(h);
+  let interfacePreview;
+  function renderToolbarPreview(card, controls){
+    const preview=el('div',undefined,'interface-toolbar-preview');
+    const strip=el('div',undefined,'interface-toolbar-strip');
+    const fixed=(glyph,ru,en)=>{
+      const item=el('span',undefined,'interface-toolbar-icon');
+      item.title=t(ru,en);
+      item.append(icon(glyph));
+      return item;
+    };
+    const configurable=(key,glyph)=>{
+      const control=controls.find(r=>r.key===key);
+      const item=button('',()=>set(control,get(control)===false),'interface-toolbar-icon');
+      item.id='control-settings-'+key;
+      item.title=t(control.ru,control.en);
+      item.setAttribute('aria-label',item.title);
+      item.append(icon(glyph));
+      return item;
+    };
+    const address=el('div',undefined,'interface-preview-address');
+    address.append(icon('vpn'),el('span','sonect.com'),configurable('showFavorites','favorite'));
+    const downloads=fixed('download','Загрузки','Downloads');
+    strip.append(fixed('sidebar','Боковая панель','Sidebar'),fixed('back','Назад','Back'),
+      configurable('showHome','startup'),address,configurable('vpnToolbarVisible','connect'),
+      downloads,fixed('add','Новая вкладка','New tab'),fixed('more','Меню','Menu'));
+    const legend=el('div',undefined,'interface-toolbar-legend');
+    for(const [kind,ru,en] of [
+      ['fixed','Постоянные','Fixed'],['on','Включены','Enabled'],['off','Отключены','Disabled']
+    ]){
+      const label=el('span',t(ru,en));
+      label.dataset.kind=kind;
+      legend.append(label);
+    }
+    preview.append(strip,legend,el('small',t(
+      'Нажмите на настраиваемую иконку, чтобы изменить её видимость.',
+      'Click a configurable icon to change its visibility.'
+    )));
+    card.append(preview);
+    interfacePreview=()=>{
+      for(const control of controls){
+        $(`control-settings-${control.key}`).setAttribute('aria-pressed',String(get(control)!==false));
+      }
+      const dynamic=current.settings.downloadsMode!=='always';
+      downloads.dataset.dynamic=String(dynamic);
+      downloads.title=dynamic?t('Загрузки во время скачивания','Downloads during downloads'):t('Загрузки всегда видны','Downloads always visible');
+      for(const input of card.querySelectorAll('input[name=settings-downloadsMode]')){
+        input.checked=input.value===current.settings.downloadsMode;
+      }
+    };
+  }
+
+  function renderBookmarksPreview(card, control){
+    const root=el('div',undefined,'interface-bookmarks-preview');
+    root.id='control-settings-'+control.key;
+    root.tabIndex=-1;
+    root.append(el('p',t('Выберите, когда показывать панель закладок в браузере.',
+      'Choose when to show the bookmarks bar in the browser.')));
+    const grid=el('div',undefined,'interface-bookmarks-grid');
+    const examples=[
+      ['site','Обычный сайт','Website','example.com'],
+      ['newTab','Новая вкладка','New tab',t('Новая вкладка','New tab')],
+      ['home','Домашняя страница','Home page','google.com']
+    ].map(([kind,ru,en,url])=>{
+      const example=el('div',undefined,'interface-bookmark-example');
+      const surface=el('div',undefined,'interface-bookmark-surface');
+      surface.append(el('div',url,'interface-bookmark-address'));
+      const bar=el('div',undefined,'interface-bookmark-bar');
+      for(const [glyph,name] of [['search','Google'],['more','GitHub']]){
+        const bookmark=el('span');
+        bookmark.append(icon(glyph),el('span',name));
+        bar.append(bookmark);
+      }
+      const page=el('div',kind==='site'?'':kind==='home'?'Google':'Sonect','interface-bookmark-page');
+      page.dataset.kind=kind;
+      page.append(el('span'));
+      surface.append(bar,page);
+      const status=el('small');
+      example.append(surface,el('b',t(ru,en)),status);
+      grid.append(example);
+      return {kind,bar,status};
+    });
+    const options=el('fieldset',undefined,'interface-bookmarks-options');
+    options.append(el('legend',t(control.ru,control.en)));
+    const radios=control.options.map(option=>{
+      const label=el('label');
+      const input=el('input');
+      input.type='radio';
+      input.name=control.key;
+      input.value=option.value;
+      input.onchange=()=>set(control,input.value);
+      label.append(input,el('span',t(option.ru,option.en)));
+      options.append(label);
+      return input;
+    });
+    const legacy=el('small');
+    root.append(grid,options,legacy);
+    card.append(root);
+    const update=()=>{
+      const mode=get(control);
+      const iconsOnly=current.settings.bookmarksIconsOnly===true;
+      legacy.hidden=mode!=='home'&&mode!=='auto';
+      legacy.textContent=mode==='home'
+        ?t('Текущий режим: только на домашней странице.','Current mode: home page only.')
+        :t('Текущий режим: при наведении.','Current mode: on hover.');
+      for(const input of radios)input.checked=input.value===mode;
+      const pageKey=kind=>{
+        const mode=current.settings[kind+'Mode'];
+        return mode==='custom'?current.settings[kind+'Url']:mode;
+      };
+      const samePage=pageKey('home')===pageKey('newTab');
+      for(const {kind,bar,status} of examples){
+        const pageMode=mode==='home'||mode==='newTab';
+        const visible=mode==='always'||(pageMode&&(mode===kind||(kind!=='site'&&samePage)));
+        bar.hidden=!visible;
+        bar.classList.toggle('icons-only',iconsOnly);
+        status.textContent=visible?t('Панель видна','Bar visible'):t('Панель скрыта','Bar hidden');
+      }
+    };
+    const updateToolbar=interfacePreview;
+    interfacePreview=()=>{
+      updateToolbar?.();
+      update();
+    };
+  }
+
+
+  function renderSection(){interfacePreview=null;const content=$('sectionContent');content.replaceChildren();const s=sections.find(x=>x.id===section);if(!s)return;const h=el('header',undefined,'section-heading');const words=el('div');words.append(el('p',t(s.hint,s.enHint)));h.append(icon(s.id),words);content.append(h);
     for(const g of s.groups){const card=el('article',undefined,'card');card.append(el('h3',t(g.ru,g.en)));
-      for(const r of g.rows){const n=el('div',undefined,'row'+(r.type==='textarea'?' long':''));n.id='control-'+r.store+'-'+r.key;n.tabIndex=-1;const text=el('span');text.append(el('b',t(r.ru,r.en)));if(r.hint)text.append(el('small',t(r.hint,r.enHint)));if(r.key==='import'){const last=window.sonectBrowserImport?.lastImport?.();if(last){const when=new Date(last.at).toLocaleDateString(t('ru-RU','en-US'),{day:'numeric',month:'long'});text.append(el('small',t('Последний импорт: '+when+' · '+last.source+' · добавлено '+Number(last.imported||0).toLocaleString('ru-RU'),'Last import: '+when+' · '+last.source+' · '+Number(last.imported||0).toLocaleString('en-US')+' added'),'import-last'));}}n.append(text);
+      const toolbarControls=g.rows.filter(r=>r.type==='toolbarIcon');
+      if(toolbarControls.length)renderToolbarPreview(card,toolbarControls);
+      for(const r of g.rows){
+        if(r.type==='toolbarIcon')continue;
+        if(r.type==='bookmarkPreview'){renderBookmarksPreview(card,r);continue;}
+        const n=el('div',undefined,'row'+(r.type==='textarea'?' long':''));n.id='control-'+r.store+'-'+r.key;n.tabIndex=-1;const text=el('span');text.append(el('b',t(r.ru,r.en)));if(r.hint)text.append(el('small',t(r.hint,r.enHint)));if(r.key==='import'){const last=window.sonectBrowserImport?.lastImport?.();if(last){const when=new Date(last.at).toLocaleDateString(t('ru-RU','en-US'),{day:'numeric',month:'long'});text.append(el('small',t('Последний импорт: '+when+' · '+last.source+' · добавлено '+Number(last.imported||0).toLocaleString('ru-RU'),'Last import: '+when+' · '+last.source+' · '+Number(last.imported||0).toLocaleString('en-US')+' added'),'import-last'));}}n.append(text);
         if(r.type==='extensionCatalog'){
           n.classList.add('long');n.replaceChildren();card.querySelector('h3')?.remove();
           const controls=el('div',undefined,'extension-controls');

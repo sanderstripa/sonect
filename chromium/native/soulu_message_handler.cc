@@ -1656,7 +1656,9 @@ base::DictValue SouluMessageHandler::Settings() const {
   if (!settings.FindString("backgroundTabTimeout")) settings.Set("backgroundTabTimeout", "300");
   if (!settings.FindString("performanceExclusions")) settings.Set("performanceExclusions", "");
   if (!settings.FindBool("freezeBackgroundTabs").has_value()) settings.Set("freezeBackgroundTabs", false);
-  if (!settings.FindString("addressPosition")) settings.Set("addressPosition", "center");
+  settings.Set("addressPosition", "center");
+  for (const auto* key : {"showSidebar", "showBack", "showNewTab", "showDownloads"})
+    settings.Set(key, true);
   if (!settings.FindString("extensionsPosition")) settings.Set("extensionsPosition", "left");
   if (!settings.FindString("downloadsMode")) settings.Set("downloadsMode", "dynamic");
   if (!settings.FindString("addressOpenMode")) settings.Set("addressOpenMode", "current");

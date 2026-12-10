@@ -19,6 +19,12 @@
     chevron:'<path d="m9 6 6 6-6 6"/>',
     open:'<path d="M14 4h6v6m0-6-9 9M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/>',
     remove:'<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 10v7M14 10v7"/>',
+    sidebar:'<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9 4.5v15"/>',
+    back:'<path d="M20 12H4m7-7-7 7 7 7"/>',
+    favorite:'<path d="m12 4 2.5 5.3 5.5.8-4 4.1 1 5.8-5-2.7L7 20l1-5.8-4-4.1 5.5-.8Z"/>',
+    connect:'<path d="M18 6a8.5 8.5 0 1 0 0 12M12 12h8"/><circle cx="20" cy="12" r="1.5"/>',
+    download:'<path d="M12 4v11m-4-4 4 4 4-4M5 15v4h14v-4"/>',
+    more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
     add:'<path d="M12 5v14M5 12h14"/>',
     up:'<path d="m6 13 6-6 6 6M12 7v12"/>',
     edit:'<path d="m4 16 12-12 4 4L8 20H4zm10-10 4 4"/>'
