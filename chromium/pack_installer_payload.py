@@ -75,7 +75,7 @@ def pack(chrome_bin: Path, vpn: Path, adblock: Path, speech: Path, output: Path)
     payload.update((f"licenses/adblock/{name}", path)
                    for name, path in files_below(adblock_sources / "notices"))
     required = {
-        "Sonect.exe", f"{version}/chrome.dll", f"{version}/icudtl.dat",
+        "Sonect.exe", "sonect-settings.exe", f"{version}/chrome.dll", f"{version}/icudtl.dat",
         f"{version}/resources.pak", "vpn/native-host/SonectVpnHost.exe",
         "vpn/native-host/xray/xray.exe", "vpn/native-host/sudoku/sudoku.exe",
         "vpn/native-host/components.json", "soulu_adblock.dll",

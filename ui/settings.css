@@ -163,3 +163,34 @@ dialog.imp2 .imp2-pw small .imp2-chip{display:flex;width:max-content;margin:4px 
   .interface-preview-address>svg{display:none}
   .interface-bookmarks-grid{gap:4px}
 }
+
+.row>svg[data-settings-icon],.mode-choice svg,.card h3 svg{width:18px;height:18px;flex:none;vertical-align:middle;margin-right:4px}
+.row.folder-line{gap:10px;flex-wrap:wrap}
+.folder-line>span{min-width:min(165px,100%)}
+.folder-line input[type=text]{width:100%;text-overflow:ellipsis;margin-top:4px}
+.action-link,.vpn-profile-manager summary{cursor:pointer}
+.action-link button{background:transparent;border:0;padding:4px}
+.action-link:hover{background:var(--field)}
+.page-choice .segments label,.mode-choice .segments label{flex:1 1 100px;text-align:center}
+.mode-choice label{flex-direction:column}
+.row.inactive{opacity:.55}
+.row.resource-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));align-items:start}
+.resource-strip canvas{width:100%;height:34px}
+.resource-strip b{margin:6px 0}
+#control-settings-versions .version-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.vpn-profile-manager summary{padding:10px 0}
+.vpn-profile-manager .vpn-default-summary{display:block;overflow-wrap:anywhere;padding:0;background:none;border:0}
+.vpn-profile-manager .row p{margin:0}
+
+.card.import-methods{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px}
+.import-methods h3,.import-methods>.import-last{grid-column:1/-1}
+.card.import-methods>.row{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:14px;border:1px solid var(--line);border-radius:8px}
+.import-methods>.row>span{flex:1}
+.import-methods>.import-last{font:var(--type-settingsCaption);color:var(--muted)}
+.card h3:has(.add-connection){display:flex;align-items:center;justify-content:space-between}
+.vpn-profile-manager details:not([open]){display:none}
+.vpn-profile-manager button svg{width:16px;height:16px}
+.component-card .component-installed{font:var(--type-settingsRow);color:inherit}
+.component-releases{display:flex;flex-wrap:wrap;gap:8px}
+.component-releases span{padding:4px 8px;background:var(--field);border-radius:6px}
+.mode-choice .segments label:has(input:checked):after{content:'✓';position:absolute;right:6px;top:3px}

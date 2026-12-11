@@ -1,0 +1,311 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+type M = map[string]any
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+func emit(v any) { json.NewEncoder(os.Stdout).Encode(v) }
+
+var kernel = syscall.NewLazyDLL("kernel32.dll")
+
+type counters struct {
+	Size, Faults                                                                                            uint32
+	Peak, Working, PeakPaged, Paged, PeakNon, Non, Page, PeakPage, Private, PrivateWorkingSet, SharedCommit uintptr
+}
+
+func metrics(pid uint32) {
+	snap, e := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
+	must(e)
+	defer syscall.CloseHandle(snap)
+	var p syscall.ProcessEntry32
+	p.Size = uint32(unsafe.Sizeof(p))
+	tree := map[uint32][]uint32{}
+	for e = syscall.Process32First(snap, &p); e == nil; e = syscall.Process32Next(snap, &p) {
+		tree[p.ParentProcessID] = append(tree[p.ParentProcessID], p.ProcessID)
+	}
+	var ram uintptr
+	times := map[uint32]uint64{}
+	exe := ""
+	var walk func(uint32)
+	walk = func(id uint32) {
+		h, e := syscall.OpenProcess(0x1000, false, id)
+		if e != nil {
+			return
+		}
+		defer syscall.CloseHandle(h)
+		var path [32768]uint16
+		n := uint32(len(path))
+		ok, _, _ := kernel.NewProc("QueryFullProcessImageNameW").Call(uintptr(h), 0, uintptr(unsafe.Pointer(&path[0])), uintptr(unsafe.Pointer(&n)))
+		if ok == 0 {
+			return
+		}
+		file := syscall.UTF16ToString(path[:n])
+		if id == pid {
+			exe = file
+		}
+		if !strings.EqualFold(file, exe) {
+			return
+		}
+		var start, end, k, u syscall.Filetime
+		if syscall.GetProcessTimes(h, &start, &end, &k, &u) == nil {
+			times[id] = (uint64(k.HighDateTime) << 32) + uint64(k.LowDateTime) + (uint64(u.HighDateTime) << 32) + uint64(u.LowDateTime)
+		}
+		var c counters
+		c.Size = uint32(unsafe.Sizeof(c))
+		ok, _, _ = kernel.NewProc("K32GetProcessMemoryInfo").Call(uintptr(h), uintptr(unsafe.Pointer(&c)), uintptr(c.Size))
+		if ok != 0 {
+			if c.PrivateWorkingSet > 0 {
+				ram += c.PrivateWorkingSet
+			} else {
+				ram += c.Private
+			}
+		}
+		children := tree[id]
+		delete(tree, id)
+		for _, child := range children {
+			walk(child)
+		}
+	}
+	walk(pid)
+	if ram == 0 || len(times) == 0 {
+		panic("metrics")
+	}
+	emit(M{"ram": ram, "times": times, "cores": runtime.NumCPU(), "at": time.Now().UnixMilli()})
+}
+
+const repo = "https://github.com/sanderstripa/sonect/releases/"
+
+type asset struct {
+	Name, Digest string
+	URL          string `json:"browser_download_url"`
+	Size         int64
+}
+type release struct {
+	Tag    string `json:"tag_name"`
+	Draft  bool
+	Assets []asset
+}
+
+func get(url string) *http.Response {
+	client := http.Client{Timeout: 15 * time.Minute, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		h := r.URL.Hostname()
+		if len(via) > 4 || r.URL.Scheme != "https" || (h != "github.com" && !strings.HasSuffix(h, ".githubusercontent.com")) {
+			return fmt.Errorf("redirect")
+		}
+		return nil
+	}}
+	r, e := client.Get(url)
+	must(e)
+	if r.StatusCode != 200 {
+		r.Body.Close()
+		panic(r.Status)
+	}
+	return r
+}
+func newer(a, b string) bool {
+	parts := strings.Split(b, ".")
+	for i, s := range strings.Split(a, ".") {
+		x, e := strconv.ParseUint(s, 10, 32)
+		must(e)
+		y, e := strconv.ParseUint(parts[i], 10, 32)
+		must(e)
+		if x != y {
+			return x > y
+		}
+	}
+	return false
+}
+func latest(current string) (string, asset) {
+	r := get("https://api.github.com/repos/sanderstripa/sonect/releases?per_page=50")
+	defer r.Body.Close()
+	var list []release
+	must(json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&list))
+	re := regexp.MustCompile("^Sonect-([0-9]+[.][0-9]+[.][0-9]+)-Preview-Release-x64[.]exe$")
+	var best asset
+	found := false
+	for _, rel := range list {
+		if rel.Draft {
+			continue
+		}
+		for _, a := range rel.Assets {
+			m := re.FindStringSubmatch(a.Name)
+			if m == nil || a.URL != repo+"download/"+rel.Tag+"/"+a.Name || !strings.Contains(rel.Tag, m[1]) {
+				continue
+			}
+			found = true
+			if newer(m[1], current) {
+				current = m[1]
+				best = a
+			}
+		}
+	}
+	if !found {
+		panic("no compatible releases")
+	}
+	return current, best
+}
+func verify(file string, a asset) {
+	f, e := os.Open(file)
+	must(e)
+	defer f.Close()
+	hash := sha256.New()
+	size, e := io.Copy(hash, f)
+	must(e)
+	if size != a.Size || fmt.Sprintf("sha256:%x", hash.Sum(nil)) != a.Digest {
+		panic("SHA-256")
+	}
+}
+func main() {
+	defer func() {
+		if err := recover(); err != nil {
+			if len(os.Args) > 1 && os.Args[1] == "wait" {
+				title, _ := syscall.UTF16PtrFromString("Sonect Preview")
+				msg, _ := syscall.UTF16PtrFromString("Не удалось установить обновление / Update failed: " + fmt.Sprint(err))
+				syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(msg)), uintptr(unsafe.Pointer(title)), 16)
+			} else {
+				emit(M{"error": fmt.Sprint(err)})
+			}
+		}
+	}()
+	args := os.Args
+	op := args[1]
+	id, e := strconv.Atoi(args[2])
+	must(e)
+	switch op {
+	case "metrics":
+		metrics(uint32(id))
+		return
+	case "disk":
+		var total int64
+		must(filepath.WalkDir(args[4], func(path string, d os.DirEntry, e error) error {
+			if e != nil {
+				if os.IsNotExist(e) {
+					return nil
+				}
+				return e
+			}
+			i, e := d.Info()
+			if e != nil {
+				return nil
+			}
+			if i.Sys().(*syscall.Win32FileAttributeData).FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if i.Mode().IsRegular() {
+				total += i.Size()
+			}
+			return nil
+		}))
+		emit(M{"disk": total})
+		return
+	}
+	root, e := os.UserCacheDir()
+	must(e)
+	dir := filepath.Join(root, "SonectUpdate")
+	must(os.MkdirAll(dir, 0700))
+	if op == "progress" {
+		i, e := os.Stat(filepath.Join(dir, "preview.part"))
+		if e == nil {
+			emit(M{"bytes": i.Size()})
+		} else {
+			emit(M{"bytes": 0})
+		}
+		return
+	}
+	if op == "wait" {
+		h, e := syscall.OpenProcess(0x100000, false, uint32(id))
+		if e == nil {
+			state, e := syscall.WaitForSingleObject(h, 120000)
+			syscall.CloseHandle(h)
+			must(e)
+			if state != 0 {
+				panic("timeout")
+			}
+		} else if e != syscall.Errno(87) {
+			panic(e)
+		}
+		_, a := latest(args[3])
+		if a.Name == "" || a.Name != args[4] || a.Digest != args[5] {
+			panic("release changed")
+		}
+		file := filepath.Join(dir, a.Name)
+		verify(file, a)
+		must(exec.Command(file).Run())
+		return
+	}
+	v, a := latest(args[3])
+	if op == "check" {
+		entries, _ := os.ReadDir(dir)
+		for _, entry := range entries {
+			if entry.IsDir() && strings.HasPrefix(entry.Name(), "handoff-") {
+				folder := filepath.Join(dir, entry.Name())
+				if os.Remove(filepath.Join(folder, "handoff.exe")) == nil {
+					os.Remove(folder)
+				}
+			}
+		}
+		emit(M{"version": v, "size": a.Size})
+		return
+	}
+	if a.Name == "" || !regexp.MustCompile("^sha256:[0-9a-f]{64}$").MatchString(a.Digest) {
+		panic("missing SHA-256")
+	}
+	file := filepath.Join(dir, a.Name)
+	if op == "download" {
+		r := get(a.URL)
+		defer r.Body.Close()
+		part := filepath.Join(dir, "preview.part")
+		f, e := os.Create(part)
+		must(e)
+		defer os.Remove(part)
+		defer f.Close()
+		_, e = io.Copy(f, io.LimitReader(r.Body, a.Size+1))
+		must(e)
+		must(f.Close())
+		verify(part, a)
+		must(os.Rename(part, file))
+		emit(M{"version": v})
+		return
+	}
+	if op != "install" {
+		panic("operation")
+	}
+	verify(file, a)
+	self, e := os.Executable()
+	must(e)
+	// The installed helper must be unlocked when the installer replaces it.
+	stage, e := os.MkdirTemp(dir, "handoff-")
+	must(e)
+	worker := filepath.Join(stage, "handoff.exe")
+	binary, e := os.ReadFile(self)
+	must(e)
+	must(os.WriteFile(worker, binary, 0700))
+	cmd := exec.Command(worker, "wait", args[2], args[3], a.Name, a.Digest)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	must(cmd.Start())
+	emit(M{"launched": true})
+}

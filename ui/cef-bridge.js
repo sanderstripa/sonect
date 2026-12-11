@@ -42,6 +42,7 @@
     navigate: value => invoke("browser.navigate", value),
     home: () => invoke("browser.home"),
     back: () => invoke("browser.back"),
+    settingsService: op => invoke("browser.settings.service",op),
     optimizeBackgroundTabs: () => invoke("browser.performance.optimize"),
     reload: () => invoke("browser.reload"),
     newTab: () => invoke("browser.newTab"),

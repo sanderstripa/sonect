@@ -2,6 +2,21 @@
   'use strict';
   // 24-unit grid; 1.5-unit rounded stroke; monochrome currentColor.
   const paths={
+    folder:'<path d="M2 6h8l2 2h10v12H2z"/>',
+    weather:'<path d="M6 17a4 4 0 1 1 1-8 6 6 0 0 1 11 2 3 3 0 0 1 0 6z"/>',
+    leaf:'<path d="M4 20 16 8M6 18Q0 5 21 3Q20 23 6 18"/>',
+    globe:'<path d="M2 12h20M12 2a10 10 0 1 0 .01 0M12 2q-9 10 0 20 9-10 0-20"/>',
+    file:'<path d="M5 2h9l5 5v15H5zM14 2v6h5M8 13h8M8 17h6"/>',
+    private:'<path d="M2 12h20M6 11l2-7h8l2 7M7 14a3 3 0 1 0 .1 0M17 14a3 3 0 1 0 .1 0M10 16h4"/>',
+    key:'<path d="M8 7a5 5 0 1 0 0 10 5 5 0 0 0 5-5h9v4m-4-4v3"/>',
+    geolocation:'<path d="M12 22Q-3 6 12 2Q27 6 12 22M12 8a2 2 0 1 0 .1 0"/>',
+    camera:'<path d="M2 6h13v12H2zM15 10l7-4v12l-7-4"/>',
+    microphone:'<path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10a7 7 0 0 0 14 0M12 17v5"/>',
+    notifications:'<path d="M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 20h4"/>',
+    sound:'<path d="M3 9h4l6-5v16l-6-5H3zM16 8q5 4 0 8M19 5q7 7 0 14"/>',
+    popups:'<path d="M3 8h13v12H3zM8 8V4h13v12h-5"/>',
+    downloads:'<path d="M12 4v11m-4-4 4 4 4-4M5 15v4h14v-4"/>',
+
     all:'<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/>',
     general:'<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/>',
     interface:'<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9h17M9 9v10.5"/>',

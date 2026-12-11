@@ -68,6 +68,100 @@
   old.profiles.hint='Профили, импорт и инкогнито.';old.profiles.enHint='Profiles, import and incognito.';
   old.vpn.groups.push(group('Компоненты VPN','VPN components',[row('vpnComponents','Xray и Sudoku','Xray and Sudoku','components')]));
   old.updates.id='about';old.updates.ru='О Sonect';old.updates.en='About Sonect';
+  const [pages,weather]=old.tabs.groups;
+  old.tabs.groups=[
+    group('Запуск браузера','Browser startup',pages.rows.slice(0,3)),
+    group('Новая вкладка','New tab',pages.rows.slice(3,5)),
+    group('Домашняя страница','Home page',pages.rows.slice(5)),weather];
+  const [permissions,exceptions,ads,historyGroup,siteData,passwords]=old.sites.groups;
+  permissions.rows.push(...exceptions.rows);
+  permissions.ru='Разрешения сайтов';
+  old.sites.groups=[permissions,ads,group('История браузера','Browsing history',historyGroup.rows.slice(0,4)),
+    group('Управление данными','Manage data',[...historyGroup.rows.slice(4),...siteData.rows,...passwords.rows])];
+  performance.groups[0].rows[0].type='segments';
+  performance.groups.unshift(group('Использование ресурсов','Resource usage',[
+    row('metrics','Процессор, оперативная память и диск','CPU, memory and disk','metrics',[],'','','settings','нагрузка данные браузера график RAM CPU')]));
+  old.updates.groups.unshift(group('Обновления браузера','Browser updates',[action('checkUpdates','Проверить обновления','Check for updates')]));
+  const service=op=>window.browserShell.settingsService(op);
+  const bytes=v=>(v>=1073741824?(v/1073741824).toFixed(2)+t(' ГБ',' GB'):(v/1048576).toFixed(1)+t(' МБ',' MB'));
+  function monitor(host){
+    host.classList.add('resource-strip');
+    const widgets=[t('Процессор','CPU'),t('Оперативная память','Memory'),t('Диск','Disk')].map((title,i)=>{
+      const box=el('div'),value=el('b','…'),line=el('canvas');
+      line.width=320;line.height=64;
+      box.append(el('small',title),value,i===2?el('small',t('Данные браузера','Browser data')):line);
+      host.append(box);
+      const samples=[];
+      return (label,v)=>{
+        value.textContent=label;
+        if(!Number.isFinite(v))return;
+        samples.push(v);if(samples.length>60)samples.shift();
+        const ctx=line.getContext('2d'),max=i?Math.max(...samples,1):100;
+        ctx.clearRect(0,0,320,64);ctx.beginPath();
+        samples.forEach((y,j)=>ctx.lineTo(2+j*316/59,61-58*y/max));
+        ctx.strokeStyle=getComputedStyle(value).color;ctx.lineWidth=3;ctx.stroke();
+      };
+    });
+    let last;
+    const visible=()=>host.isConnected&&current&&section==='performance'&&!document.hidden&&host.getClientRects().length&&window.frameElement?.closest('dialog')?.open!==false;
+    async function tick(op){
+      if(!visible()){
+        if(host.isConnected&&current&&section==='performance'&&window.frameElement?.closest('dialog')?.open!==false){
+          last=null;setTimeout(()=>tick(op),2000);
+        }
+        return;
+      }
+      try{
+        const r=await service(op);
+        if(!visible()){setTimeout(()=>tick(op),2000);return}
+        if(!r||r.error)throw Error();
+        if(op==='disk')widgets[2](bytes(r.disk));
+        else{
+          if(last&&r.at>last.at){
+            let delta=0;
+            for(const [id,value] of Object.entries(r.times))delta+=Math.max(0,value-(last.times[id]??value));
+            const load=Math.min(100,delta/100/(r.at-last.at)/r.cores);
+            widgets[0](load.toFixed(1)+'%',load);
+          }
+          widgets[1](bytes(r.ram),r.ram);last=r;
+        }
+      }catch{for(const i of op==='disk'?[2]:[0,1])widgets[i](t('Нет данных','Unavailable'))}
+      if(visible())setTimeout(()=>tick(op),op==='disk'?120000:2000);
+    }
+    requestAnimationFrame(()=>{tick('metrics');tick('disk')});
+  }
+  let operation='check',updateBusy=false,updateText='',downloadSize=0;
+  function refreshUpdate(){
+    const node=$('control-settings-checkUpdates');if(!node)return;
+    const btn=node.querySelector('button');btn.disabled=updateBusy;
+    btn.textContent=operation==='download'?t('Скачать','Download'):operation==='install'?t('Закрыть и установить','Close and install'):t('Проверить обновления','Check for updates');
+    node.querySelector('small').textContent=updateText;
+  }
+  async function updateBrowser(){
+    if(updateBusy)return;
+    updateBusy=true;
+    updateText={check:t('Проверка…','Checking…'),download:t('Скачивание…','Downloading…'),install:t('Проверка установщика…','Verifying installer…')}[operation];
+    refreshUpdate();
+    const timer=operation==='download'&&setInterval(async()=>{
+      try{const p=await service('progress');if(updateBusy&&operation==='download'&&downloadSize){updateText=bytes(p.bytes)+' / '+bytes(downloadSize);refreshUpdate()}}catch{}
+    },1000);
+    try{
+      const result=await service(operation);
+      if(!result||result.error)throw Error(result?.error);
+      if(operation==='check'){
+        downloadSize=result.size;
+        updateText=result.size?t('Доступна версия ','Available version ')+result.version+' Preview':t('Установлена актуальная версия','Up to date');
+        if(result.size)operation='download';
+      }else if(operation==='download'){
+        operation='install';updateText=t('Готово. Для установки Sonect закроется. Сохраните работу.','Ready. Save your work. Sonect will close for installation.');
+      }else{
+        updateText=t('Ожидание закрытия браузера…','Waiting for browser exit…');operation='check';
+      }
+    }catch(e){
+      updateText={check:t('Не удалось проверить обновления','Update check failed'),download:t('Не удалось скачать обновление','Download failed'),install:t('Не удалось запустить установку','Installation failed')}[operation]+' · '+e.message;
+      operation='check';
+    }finally{clearInterval(timer);updateBusy=false;refreshUpdate()}
+  }
   sections.splice(0,sections.length,old.general,old.interface,old.tabs,old.search,old.sites,old.vpn,reading,translation,extensions,performance,old.profiles,old.updates);
   document.querySelector('.search-box').prepend(icon('search'));
   for(const id of ['closeSettings','clearSearch','closeAction'])$(id).replaceChildren(icon('close'));
@@ -116,9 +210,10 @@
   }
   function updateConditional(){
     interfacePreview?.();
+    for(const radio of document.querySelectorAll('input[name=settings-performanceMode]'))radio.checked=radio.value===current.settings.performanceMode;
     const managed=current.settings.performanceMode!=='balanced';
     {const startup=current.settings.startupMode;if(startup!=='continue')lastStartupPage=startup;const toggle=$('startupMode');if(toggle)toggle.checked=startup==='continue';
-      for(const [id,mode] of [['startupPage',startup==='continue'?lastStartupPage:startup],['newTabMode',current.settings.newTabMode],['homeMode',current.settings.homeMode]]){const n=$('control-settings-'+id);if(!n)continue;if(id==='startupPage')n.hidden=startup==='continue';for(const radio of n.querySelectorAll('input[type=radio]'))radio.checked=radio.value===mode;}}
+      for(const [id,mode] of [['startupPage',startup==='continue'?lastStartupPage:startup],['newTabMode',current.settings.newTabMode],['homeMode',current.settings.homeMode]]){const n=$('control-settings-'+id);if(!n)continue;if(id==='startupPage'){n.classList.toggle('inactive',startup==='continue');for(const radio of n.querySelectorAll('input'))radio.disabled=startup==='continue';}for(const radio of n.querySelectorAll('input[type=radio]'))radio.checked=radio.value===mode;}}
     const freeze=$('freezeBackgroundTabs');if(freeze)freeze.disabled=managed;
     const timeout=$('backgroundTabTimeout');if(timeout)timeout.disabled=managed||!current.settings.freezeBackgroundTabs;
 for(const kind of ['startup','newTab','home']){const n=$('control-settings-'+kind+'Url');if(n){const inactive=current.settings[kind+'Mode']!=='custom';n.hidden=inactive;n.querySelector('input').disabled=inactive;n.querySelector('.search-mode-note')?.remove();}}const n=$('control-settings-bookmarksIconsOnly');if(n){n.querySelector('input').checked=current.settings.bookmarksIconsOnly===true;}}
@@ -258,14 +353,24 @@ for(const kind of ['startup','newTab','home']){const n=$('control-settings-'+kin
   }
 
 
-  function renderSection(){interfacePreview=null;const content=$('sectionContent');content.replaceChildren();const s=sections.find(x=>x.id===section);if(!s)return;const h=el('header',undefined,'section-heading');const words=el('div');words.append(el('p',t(s.hint,s.enHint)));h.append(icon(s.id),words);content.append(h);
+  function renderSection(){interfacePreview=null;const content=$('sectionContent');content.replaceChildren();const s=sections.find(x=>x.id===section);if(!s)return;const h=el('header',undefined,'section-heading');const words=el('div');words.append(el('p',t(s.hint,s.enHint)));h.append(icon(s.id),words);if(section==='about'){
+      const logo=el('img');logo.src='sonect-icon-new.png';logo.width=40;logo.height=40;
+      h.replaceChildren(logo,el('b','Sonect '+state.update?.sonect+' Preview'));
+    }
+    content.append(h);
     for(const g of s.groups){const card=el('article',undefined,'card');card.append(el('h3',t(g.ru,g.en)));
+      if(g===weather)card.querySelector('h3').prepend(icon('weather'));
       const toolbarControls=g.rows.filter(r=>r.type==='toolbarIcon');
       if(toolbarControls.length)renderToolbarPreview(card,toolbarControls);
       for(const r of g.rows){
         if(r.type==='toolbarIcon')continue;
         if(r.type==='bookmarkPreview'){renderBookmarksPreview(card,r);continue;}
-        const n=el('div',undefined,'row'+(r.type==='textarea'?' long':''));n.id='control-'+r.store+'-'+r.key;n.tabIndex=-1;const text=el('span');text.append(el('b',t(r.ru,r.en)));if(r.hint)text.append(el('small',t(r.hint,r.enHint)));if(r.key==='import'){const last=window.sonectBrowserImport?.lastImport?.();if(last){const when=new Date(last.at).toLocaleDateString(t('ru-RU','en-US'),{day:'numeric',month:'long'});text.append(el('small',t('Последний импорт: '+when+' · '+last.source+' · добавлено '+Number(last.imported||0).toLocaleString('ru-RU'),'Last import: '+when+' · '+last.source+' · '+Number(last.imported||0).toLocaleString('en-US')+' added'),'import-last'));}}n.append(text);
+        const n=el('div',undefined,'row'+(r.type==='textarea'?' long':''));n.id='control-'+r.store+'-'+r.key;n.tabIndex=-1;const text=el('span');text.append(el('b',t(r.ru,r.en)));if(r.hint)text.append(el('small',t(r.hint,r.enHint)));if(r.key==='import'){const last=window.sonectBrowserImport?.lastImport?.();if(last){const when=new Date(last.at).toLocaleDateString(t('ru-RU','en-US'),{day:'numeric',month:'long'});text.append(el('small',t('Последний импорт: '+when+' · '+last.source+(last.profile?' · '+last.profile:'')+' · добавлено '+Number(last.imported||0).toLocaleString('ru-RU'),'Last import: '+when+' · '+last.source+(last.profile?' · '+last.profile:'')+' · '+Number(last.imported||0).toLocaleString('en-US')+' added'),'import-last'));}}n.append(text);
+        if(r.type==='metrics'){n.replaceChildren();card.append(n);monitor(n);continue}
+        if(r.key==='checkUpdates'){
+          text.replaceChildren(el('small',''));
+          n.append(button('',updateBrowser));card.append(n);queueMicrotask(refreshUpdate);continue
+        }
         if(r.type==='extensionCatalog'){
           n.classList.add('long');n.replaceChildren();card.querySelector('h3')?.remove();
           const controls=el('div',undefined,'extension-controls');
@@ -280,12 +385,61 @@ for(const kind of ['startup','newTab','home']){const n=$('control-settings-'+kin
           renderExtensionPins(pins);
           card.append(n);requestAnimationFrame(()=>placeExtensions());continue;
         }
-        if(r.key==='defaultBrowser')text.append(el('small',t(state.capabilities?.defaultBrowser?'Sonect используется как браузер по умолчанию':'Sonect не является браузером по умолчанию',state.capabilities?.defaultBrowser?'Sonect is the default browser':'Sonect is not the default browser')));if(r.type==='vpnProfiles'){n.classList.add('long');const host=el('div',undefined,'vpn-profile-manager');n.append(host);window.sonectVpnSettings.render(host);}else if(r.type==='components'){n.classList.add('long');const host=el('div',undefined,'component-manager');n.append(host);window.sonectComponents.render(host);}else if(r.type==='action'){if(r.key==='versions'){const grid=el('div',undefined,'version-grid');for(const [name,value] of [['Sonect',state.update?.sonect ? state.update.sonect+' Preview' : null],['CEF',state.update?.cef],['Chromium',state.update?.chromium]]){const cell=el('div');cell.append(el('span',name),el('strong',value||'—'));grid.append(cell);}n.classList.add('long');n.append(grid,el('p',t('Автоматическая проверка и установка обновлений пока недоступны.','Automatic update checks and installation are not available.'),'note'));}else n.append(button(r.key==='defaultBrowser'?t(state.capabilities?.defaultBrowser?'Настройки Windows':'Сделать основным',state.capabilities?.defaultBrowser?'Windows settings':'Make default'):t('Открыть','Open'),()=>runAction(r.key)));}
+        if(r.key==='defaultBrowser')text.append(el('small',t(state.capabilities?.defaultBrowser?'Sonect используется как браузер по умолчанию':'Sonect не является браузером по умолчанию',state.capabilities?.defaultBrowser?'Sonect is the default browser':'Sonect is not the default browser')));if(r.type==='vpnProfiles'){text.remove();n.classList.add('long');const host=el('div',undefined,'vpn-profile-manager');n.append(host);window.sonectVpnSettings.render(host);}else if(r.type==='components'){text.remove();n.classList.add('long');const host=el('div',undefined,'component-manager');n.append(host);window.sonectComponents.render(host);}else if(r.type==='action'){if(r.key==='versions'){const grid=el('div',undefined,'version-grid');for(const [name,value] of [['Sonect',state.update?.sonect ? state.update.sonect+' Preview' : null],['CEF',state.update?.cef],['Chromium',state.update?.chromium]]){const cell=el('div');cell.append(el('span',name),el('strong',value||'—'));grid.append(cell);}n.classList.add('long');n.replaceChildren(grid);}else n.append(button(r.key==='defaultBrowser'?t(state.capabilities?.defaultBrowser?'Настройки Windows':'Сделать основным',state.capabilities?.defaultBrowser?'Windows settings':'Make default'):t('Открыть','Open'),()=>runAction(r.key)));}
         else if(r.type==='segments'){const box=el('div',undefined,'segments');box.setAttribute('role','radiogroup');box.setAttribute('aria-label',t(r.ru,r.en));for(const o of r.options){const label=el('label'),input=el('input');input.type='radio';input.name=r.store+'-'+r.key;input.value=o.value;input.checked=get(r)===o.value;input.onchange=()=>{const kind={startupPage:'startup',newTabMode:'newTab',homeMode:'home'}[r.key];if(kind&&input.value==='custom'&&!current.settings[kind+'Url']){const target=$('control-settings-'+kind+'Url');target.hidden=false;const field=target.querySelector('input');field.disabled=false;field.dataset.customMode=kind+'Mode';field.focus();return;}set(r,o.value);};label.append(input,el('span',t(o.ru,o.en)));box.append(label);}n.append(box);}
         else{const input=el(r.type==='select'?'select':r.type==='textarea'?'textarea':'input');input.id=r.store==='settings'?r.key:r.store+'-'+r.key;input.setAttribute('aria-label',t(r.ru,r.en));if(r.type==='select'){for(const o of (r.store==='reader'&&r.key==='font'&&current.readerFonts?current.readerFonts.map(f=>opt(f.id,f.label)):r.options))input.append(new Option(t(o.ru,o.en),o.value));if(r.store==='reader'&&r.key==='size'&&!r.options.some(o=>o.value===get(r)))input.append(new Option(String(get(r)),get(r)));input.value=get(r);}else{if(r.type!=='textarea')input.type=r.type==='toggle'?'checkbox':r.type==='url'?'url':'text';if(r.type==='toggle')input.checked=get(r)!==false;else input.value=get(r)||'';if(r.type==='url')input.placeholder='google.com';if(r.key==='downloadPath'){input.placeholder=t('Папка загрузок Windows','Windows downloads folder');input.title=input.value;}}
           input.onchange=()=>{if(r.key.endsWith('Mode')&&['startupMode','newTabMode','homeMode'].includes(r.key)&&input.value==='custom'&&!current.settings[r.key.replace('Mode','Url')]){const target=$('control-settings-'+r.key.replace('Mode','Url'));target.hidden=false;const field=target.querySelector('input');field.disabled=false;field.dataset.customMode=r.key;field.focus();return;}if(input.dataset.customMode){current.settings[input.dataset.customMode]='custom';delete input.dataset.customMode;}set(r,r.type==='toggle'?input.checked:input.value);};if(['text','url','textarea'].includes(r.type))input.onkeydown=e=>{if(e.key==='Enter'&&r.type!=='textarea'){e.preventDefault();input.blur();}};if(r.store==='settings'&&r.type==='toggle')input.dataset.setting=r.key;n.append(input);if(r.key==='homeWeatherCity')attachCities(input,n,r);}
+        if(section==='startup'&&r.type==='segments'){
+          n.classList.add('long','page-choice');
+          if(r.key!=='startupPage')text.remove();
+        }
+        if(r.key==='performanceMode'){
+          n.classList.add('long','mode-choice');text.remove();
+          n.querySelectorAll('label').forEach((label,i)=>{
+            label.prepend(icon(['general','leaf','performance'][i]));
+            label.append(el('small',[t('По настройкам ниже','Use settings below'),t('Пауза через минуту','Pause after a minute'),t('Без приостановки','Keep tabs running')][i]));
+          });
+        }
+        if(r.key==='optimizeNow')n.querySelector('button').textContent=t('Приостановить сейчас','Pause now');
+        if(r.store==='permissions')n.prepend(icon(r.key));
+        if(section==='privacy'&&r.type==='action'){
+          const btn=n.querySelector('button');btn.replaceChildren(icon('chevron'));btn.setAttribute('aria-label',t(r.ru,r.en));
+          n.classList.add('action-link');
+          if(['clearData','siteData','passwords'].includes(r.key))n.prepend(icon({clearData:'remove',siteData:'globe',passwords:'key'}[r.key]));
+          n.onclick=e=>{if(!btn.contains(e.target))btn.click()};
+        }
+        if(r.key==='downloadPath'){
+          n.classList.add('folder-line');n.prepend(icon('folder'));
+          const field=n.querySelector('input');text.append(field);field.oninput=()=>field.title=field.value;
+        }
+        if(['chooseFolder','openFolder'].includes(r.key)){
+          const btn=n.querySelector('button');btn.id=n.id;
+          if(r.key==='chooseFolder')btn.textContent=t('Изменить…','Change…');
+          card.querySelector('.folder-line').append(btn);continue
+        }
+        if(section==='profiles'){
+          const btn=n.querySelector('button');
+          if(r.key==='createProfile')btn.textContent=t('Создать','Create');
+          if(r.key==='profileList'){
+            n.prepend(icon('profiles'));text.replaceChildren(el('small',t('Текущий профиль','Current profile')),el('b',state.profiles?.find(p=>p.active)?.name||state.activeProfile));
+            btn.textContent=t('Управление','Manage');
+          }
+          if(['import','importFile'].includes(r.key)){
+            n.prepend(icon(r.key==='import'?'globe':'file'));btn.textContent=t('Импортировать','Import');
+          }
+          if(r.key==='incognito'){n.prepend(icon('private'));text.firstChild.textContent=t('Приватный просмотр','Private browsing');btn.textContent=t(r.ru,r.en)}
+        }
         card.append(n);
-      }content.append(card);
+      }
+      if(section==='vpn'&&card.querySelector('.vpn-profile-manager')){
+        const add=button(t('+ Добавить','+ Add'),()=>{const form=card.querySelector('details');form.open=!form.open;if(form.open)form.querySelector('input').focus()});
+        add.classList.add('add-connection');card.querySelector('h3').append(add);
+      }
+      if(section==='profiles'&&card.querySelector('#control-settings-import')){
+        card.classList.add('import-methods');
+        const last=card.querySelector('.import-last');if(last)card.append(last);
+      }
+      content.append(card);
     }updateConditional();
   }
 

@@ -31,6 +31,8 @@ $commit = (& git -C $repo rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Could not identify the Sonect source revision' }
 & python -B (Join-Path $PSScriptRoot 'prepare_installer.py') $InstallerCheckout
 if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the Sonect installer source' }
+& $Go build -trimpath -ldflags '-s -w -H=windowsgui' -o (Join-Path $chromeBin 'sonect-settings.exe') (Join-Path $PSScriptRoot 'service/main.go')
+if ($LASTEXITCODE -ne 0) { throw 'Could not build the settings helper' }
 & python -B (Join-Path $PSScriptRoot 'pack_installer_payload.py') --chrome-bin $chromeBin --vpn $VpnRuntime --adblock-dll $AdblockDll --speech-dll $SpeechDll --output $payload
 if ($LASTEXITCODE -ne 0) { throw 'Could not package the Sonect runtime' }
 & (Join-Path $installerCore 'build.ps1') -Product soulu -PayloadPath $payload -Version $version -OutFile $output -ProductCommit $commit -Go $Go

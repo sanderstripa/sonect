@@ -18,6 +18,9 @@
 #include "base/memory/ref_counted_memory.h"
 #include "base/strings/escape.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/process/launch.h"
+#include "base/process/process_handle.h"
+#include "chrome/browser/lifetime/application_lifetime.h"
 #include "base/path_service.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
@@ -4106,6 +4109,39 @@ void SouluMessageHandler::Request(const base::ListValue& args) {
                              : WindowOpenDisposition::NEW_FOREGROUND_TAB;
     Navigate(&params);
     ok();
+    return;
+  }
+  if (action == "browser.settings.service") {
+    if (!payload.is_string()) { fail("Invalid request"); return; }
+    const auto& op = payload.GetString();
+    if (op != "metrics" && op != "disk" && op != "check" &&
+        op != "download" && op != "progress" && op != "install") {
+      fail("Invalid operation");
+      return;
+    }
+    base::CommandLine command(base::PathService::CheckedGet(base::DIR_EXE)
+                                  .AppendASCII("sonect-settings.exe"));
+    command.AppendArg(op);
+    command.AppendArg(base::NumberToString(base::GetCurrentProcId()));
+    command.AppendArg(kSonectVersion);
+    command.AppendArgPath(base::PathService::CheckedGet(chrome::DIR_USER_DATA));
+    base::ThreadPool::PostTaskAndReplyWithResult(
+        FROM_HERE, {base::MayBlock(), base::WithBaseSyncPrimitives(),
+                    base::TaskPriority::USER_VISIBLE},
+        base::BindOnce([](base::CommandLine cmd) {
+          std::string output;
+          if (!base::GetAppOutput(cmd, &output)) return base::Value();
+          return base::JSONReader::Read(output, base::JSON_PARSE_RFC)
+              .value_or(base::Value());
+        }, std::move(command)),
+        base::BindOnce([](base::WeakPtr<SouluMessageHandler> self,
+                          base::Value request_id, bool install, base::Value result) {
+          if (!self) return;
+          const bool quit = install && result.is_dict() &&
+              result.GetDict().FindBool("launched").value_or(false);
+          self->Reply(request_id, !result.is_none(), std::move(result));
+          if (quit) chrome::AttemptExit();
+        }, weak_factory_.GetWeakPtr(), id.Clone(), op == "install"));
     return;
   }
   if (action == "browser.performance.optimize") {
