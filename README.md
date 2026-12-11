@@ -1,4 +1,4 @@
-﻿<p align="center">
+<p align="center">
   <img src="ui/sonect-icon.png" width="150" alt="Sonect">
 </p>
 
@@ -10,6 +10,8 @@
 </p>
 
 ---
+
+**[Download Sonect 1.0.96 Preview for Windows x64](https://github.com/sanderstripa/sonect/releases/download/v1.0.96-preview/Sonect-1.0.96-Preview-Release-x64.exe)** · [Release notes and checksums](https://github.com/sanderstripa/sonect/releases/tag/v1.0.96-preview)
 
 ## About
 
