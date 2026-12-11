@@ -41,7 +41,7 @@
     let timeoutMs = ['browser.translate.model', 'browser.adblock.update'].includes(data.action) ? 125000 : 15000;
     if (data.action === 'browser.settings.service') {
       // Include the release lookup and final file verification in the budget.
-      if (data.payload === 'download') timeoutMs = 16 * 60 * 1000;
+      if (data.payload === 'download') timeoutMs = 20 * 60 * 1000;
       if (data.payload === 'check' || data.payload === 'install') timeoutMs = 60 * 1000;
     }
     const timeout = usesFilePicker || waitsForAuthentication || waitsForImport ? null : setTimeout(() => {

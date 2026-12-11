@@ -11,7 +11,7 @@
 
 ---
 
-**[Download Sonect 1.0.96 Preview for Windows x64](https://github.com/sanderstripa/sonect/releases/download/v1.0.96-preview/Sonect-1.0.96-Preview-Release-x64.exe)** · [Release notes and checksums](https://github.com/sanderstripa/sonect/releases/tag/v1.0.96-preview)
+**[Download Sonect 1.0.97 for Windows x64](https://github.com/sanderstripa/sonect/releases/download/v1.0.97/Sonect-1.0.97-Preview-Release-x64.exe)** · [Release notes and checksums](https://github.com/sanderstripa/sonect/releases/tag/v1.0.97)
 
 ## About
 

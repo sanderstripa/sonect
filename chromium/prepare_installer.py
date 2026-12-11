@@ -110,6 +110,68 @@ def prepare(checkout: Path) -> None:
     write_uninstaller = f'\tif err = core.AtomicWrite(filepath.Join(dir, "{uninstaller}"), data); err != nil {{\n\t\treturn err\n\t}}\n'
     source = replace_once(source, write_uninstaller, write_uninstaller +
         '\t_ = os.Remove(filepath.Join(dir, "Uninstall SonectChromium.exe")) // r5 and earlier\n')
+    source = replace_once(source, "\tinstalled bool", "\tinstalled bool\n\tupdateStage string")
+    shortcut_start = source.index('\t_ = core.Shortcuts("SonectChromium", dir,')
+    shortcut_end = source.index("\tif err = setReg(uninstallKey", shortcut_start)
+    source = (source[:shortcut_start] + "\tif a.updateStage == \"\" {\n"
+              + "".join("\t" + line for line in source[shortcut_start:shortcut_end].splitlines(keepends=True))
+              + "\t}\n" + source[shortcut_end:])
+    source = replace_once(source, "func verifyChromium(raw []byte) error {",
+                          """func verifyChromium(raw []byte) error { return verifyRuntime(raw, "") }
+
+func verifyRuntime(raw []byte, stage string) error {""")
+    source = replace_once(source, "\t\tr, e := f.Open()", """\t\tvar r io.ReadCloser
+        var e error
+        if stage == "" {
+            r, e = f.Open()
+        } else {
+            var path string
+            path, e = core.OwnedPath(stage, item.Path)
+            if e == nil {
+                r, e = os.Open(path)
+            }
+        }""")
+    source = replace_once(source, "\tif err = verifyChromium(raw); err != nil {",
+                          "\tif err = verifyRuntime(raw, a.updateStage); err != nil {")
+    source = replace_once(source, "\terr = json.NewDecoder(r).Decode(&m)\n\tr.Close()", """\tmanifest, err := io.ReadAll(io.LimitReader(r, 1<<20))
+    r.Close()
+    if err == nil {
+        err = json.Unmarshal(manifest, &m)
+    }
+    if err == nil && stage != "" {
+        var path string
+        path, err = core.OwnedPath(stage, "chromium-runtime-manifest.json")
+        if err == nil {
+            var staged []byte
+            staged, err = os.ReadFile(path)
+            if err == nil && !bytes.Equal(manifest, staged) {
+                err = fmt.Errorf("prepared runtime manifest mismatch")
+            }
+        }
+    }""")
+    source = replace_once(source, unpack, """\tprogress := func(p int) { a.progress.Store(int32(p)) }
+    if a.updateStage == "" {
+        err = core.Unpack(raw, dir, "sonect-native", "Sonect.exe", progress)
+    } else {
+        err = core.ApplyPrepared(a.updateStage, dir, "sonect-native", "Sonect.exe", progress)
+    }
+    if err != nil {
+        return err
+    }
+""")
+    writes[adapter / "update_windows.go"] = (ROOT / "installer/update_windows.go").read_bytes()
+    entry = core / "cmd/soulu/main_windows.go"
+    entry_text = replace_once(entry.read_text(encoding="utf-8"), "import (",
+                              'import (\n\t"fmt"\n\t"os"')
+    entry_text = replace_once(entry_text, "\ta := soulu.New()", """\ta := soulu.New()
+    if handled, err := a.RunUpdate(os.Args[1:]); handled {
+        if err != nil {
+            fmt.Fprintln(os.Stderr, err)
+            os.Exit(1)
+        }
+        return
+    }""")
+    writes[entry] = entry_text.encode()
     writes[file] = source.encode()
 
     for file in adapter.glob("*_test.go"):
@@ -120,7 +182,85 @@ def prepare(checkout: Path) -> None:
         writes[file] = text.encode()
 
     file = core / "core/files_windows.go"
-    writes[file] = file.read_text(encoding="utf-8").replace("Uninstall Soulu.exe", uninstaller).encode()
+    text = file.read_text(encoding="utf-8").replace("Uninstall Soulu.exe", uninstaller)
+    text = replace_once(text, """\tzr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+\tif err != nil {
+\t\treturn err
+\t}
+\tstage, err := os.MkdirTemp("", "connect-payload-")
+\tif err != nil {
+\t\treturn err
+\t}
+\tdefer os.RemoveAll(stage)
+\tm := FileManifest{Product: product}""", """\tstage, err := os.MkdirTemp("", "connect-payload-")
+\tif err != nil {
+\t\treturn err
+\t}
+\tdefer os.RemoveAll(stage)
+\treturn unpackTo(raw, root, stage, product, executable, progress, true)
+}
+
+func UnpackPrepared(raw []byte, stage, product, executable string) error {
+    return unpackTo(raw, stage, stage, product, executable, nil, false)
+}
+
+func unpackTo(raw []byte, root, stage, product, executable string, progress func(int), apply bool) error {
+\tzr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+\tif err != nil {
+\t\treturn err
+\t}
+\tm := FileManifest{Product: product}""")
+    unpack_end = '\t\treturn fmt.Errorf("application missing from archive")\n\t}\n'
+    text = replace_once(text, unpack_end + "\tfor _, name := range m.Files {\n\t\tp, e := OwnedPath(root, name)",
+                        unpack_end + """\tif !apply {
+\t\treturn nil
+\t}
+\treturn applyPrepared(stage, root, m, seen, progress)
+}
+
+func ApplyPrepared(stage, root, product, executable string, progress func(int)) error {
+    if _, err := ValidateDir(root); err != nil {
+        return err
+    }
+    // The verified runtime manifest supplies the file list. The installer
+    // ownership manifest in the staging directory is never used as input.
+    manifest, err := OwnedPath(stage, "chromium-runtime-manifest.json")
+    if err != nil {
+        return err
+    }
+    raw, err := os.ReadFile(manifest)
+    if err != nil {
+        return err
+    }
+    var runtime struct { Files []struct { Path string } }
+    if err := json.Unmarshal(raw, &runtime); err != nil {
+        return err
+    }
+    m := FileManifest{Product: product, Files: []string{"chromium-runtime-manifest.json"}}
+    seen := map[string]bool{"chromium-runtime-manifest.json": true}
+    for _, file := range runtime.Files {
+        key := strings.ToLower(filepath.Clean(filepath.FromSlash(file.Path)))
+        if seen[key] || key == ManifestName {
+            return fmt.Errorf("duplicate or reserved payload path")
+        }
+        if _, err := OwnedPath(stage, file.Path); err != nil {
+            return err
+        }
+        seen[key] = true
+        m.Files = append(m.Files, file.Path)
+    }
+    if !seen[strings.ToLower(executable)] {
+        return fmt.Errorf("application missing from archive")
+    }
+    return applyPrepared(stage, root, m, seen, progress)
+}
+
+func applyPrepared(stage, root string, m FileManifest, seen map[string]bool, progress func(int)) error {
+    var err error
+    for _, name := range m.Files {
+        p, e := OwnedPath(root, name)""")
+    text = replace_once(text, "previous.Product == product", "previous.Product == m.Product")
+    writes[file] = text.encode()
     file = core / "internal/adaptertest/lifecycle_windows.go"
     text = file.read_text(encoding="utf-8")
     text = replace_once(text, '"soulu": "Soulu"', '"soulu": "Soulu", "sonect-native": "SonectChromium"')

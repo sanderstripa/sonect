@@ -38,8 +38,8 @@
   function art(step){const container=$('art');container.replaceChildren();
     if(step===4){container.append(el('div',null,'glass-shield'),el('div',null,'orbit'));return;}
     if(step===5){const tunnel=el('div',null,'tunnel');tunnel.append(el('div',null,'glass-shield'));container.append(tunnel);return;}
-    container.append(image('branding/sonect-512.png','hero-logo'));
-    if(step===2||step===3){const data=el('div',null,'data-art');for(const kind of ['bookmark','clock','key']){const tile=el('span');tile.append(symbol(kind));data.append(tile);}container.append(data);}
+
+    if(step===2){const data=el('div',null,'data-art');for(const kind of ['bookmark','clock','key']){const tile=el('span');tile.append(symbol(kind));data.append(tile);}container.append(data);}
   }
   function summary(){const ul=el('ul',null,'summary');
     const values=[flow.privacyApplied?'Приватность настроена':'Приватность: текущие настройки сохранены',flow.vpnAdded?'VPN добавлен':'VPN можно добавить позже'];
@@ -57,7 +57,7 @@
     if(step===6&&!flow.privacyApplied)$('description').textContent='Первичная настройка завершена. Остальное можно изменить в настройках в любой момент.';
     const actions=$('actions'),controls=$('controls');
     const finish=skip=>invoke('finish',{skip});
-    if(step===1){note('Первичная настройка займёт пару минут.');actions.append(button('Начать',()=>go(2),'primary'),button('Не сейчас',()=>finish(true)));}
+    if(step===1){note('Первичная настройка займёт пару минут.');actions.append(button('Не сейчас',()=>finish(true)),button('Начать',()=>go(2),'primary'));}
     if(step===2)renderImportStep(controls,actions);
     if(step===4){controls.className='privacy';
       check(controls,'Блокировать рекламу',flow.adblock,v=>persist({adblock:v}),{symbol:'shield',detail:'Скрывать рекламные элементы на сайтах.'});
@@ -71,7 +71,7 @@
       actions.append(button('Назад',()=>go(4)),button('Пропустить',()=>go(6)),button('Добавить',async()=>{const parsed=parseVpn();const result=await invoke('vpn',parsed);if(result?.ok===false)throw Error(result.error||'Ключ не сохранён');flow.vpnAdded=true;vpnDraft='';await go(6);},'primary'));
     }
     if(step===6){summary();note('Если хочешь, можно сразу сделать Sonect браузером по умолчанию.');controls.lastChild.classList.add('divider');
-      actions.append(button('Не сейчас',()=>finish(false)),button('Сделать браузером по умолчанию',async()=>{const result=await invoke('default');if(!result.ok)throw Error('Не удалось открыть стандартные приложения Windows');$('message').textContent=result.message;},'primary'),button('Открыть Sonect',()=>finish(false),'link'));
+      actions.append(button('Сделать браузером по умолчанию',async()=>{const result=await invoke('default');if(!result.ok)throw Error('Не удалось открыть стандартные приложения Windows');$('message').textContent=result.message;}),button('Открыть Sonect',()=>finish(false),'primary'));
     }
     disable();
     if(focused)for(const n of document.querySelectorAll('input'))if(n.getAttribute('aria-label')===focused)n.focus();

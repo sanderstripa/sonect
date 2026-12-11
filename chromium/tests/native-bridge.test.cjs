@@ -74,7 +74,7 @@ test('Preview downloads remain pending after the standard bridge deadline', () =
       onSuccess: value => { downloaded = JSON.parse(value); },
     });
   }
-  assert.deepEqual(scheduled, [16 * 60 * 1000, 15000]);
+  assert.deepEqual(scheduled, [20 * 60 * 1000, 15000]);
   context.souluChromiumReply(sent[0][1][0], true, {version: '1.0.95'});
   assert.deepEqual(downloaded, {version: '1.0.95'});
 });

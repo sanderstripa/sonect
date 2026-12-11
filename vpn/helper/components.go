@@ -217,10 +217,19 @@ func saveComponent(id string, state componentState) error {
 
 var versionPattern = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9._+-]{0,79}$")
 
+func sameComponentVersion(a, b string) bool {
+	return strings.TrimPrefix(strings.ToLower(a), "v") == strings.TrimPrefix(strings.ToLower(b), "v")
+}
+
 func installComponent(id, version string) (object, error) {
 	source, ok := sources[id]
 	if !ok || !versionPattern.MatchString(version) {
 		return nil, errors.New("invalid component or release tag")
+	}
+	if state, err := readComponent(id); err == nil && sameComponentVersion(state.Current.Version, version) {
+		if _, err := validateGeneration(id, state.Current); err == nil {
+			return object{"ok": true, "version": state.Current.Version}, nil
+		}
 	}
 	b, e := fetchURL("https://api.github.com/repos/"+source.Repo+"/releases/tags/"+url.PathEscape(version), 4<<20)
 	if e != nil {
@@ -265,6 +274,11 @@ func installComponent(id, version string) (object, error) {
 	previous, e := readComponent(id)
 	if e != nil {
 		return nil, e
+	}
+	if sameComponentVersion(previous.Current.Version, version) {
+		if _, err := validateGeneration(id, previous.Current); err == nil {
+			return object{"ok": true, "version": previous.Current.Version}, nil
+		}
 	}
 	random := make([]byte, 8)
 	if _, e = rand.Read(random); e != nil {

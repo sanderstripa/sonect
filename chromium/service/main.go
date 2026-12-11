@@ -102,9 +102,10 @@ type asset struct {
 	Size         int64
 }
 type release struct {
-	Tag    string `json:"tag_name"`
-	Draft  bool
-	Assets []asset
+	Tag     string `json:"tag_name"`
+	Draft   bool
+	Preview bool `json:"prerelease"`
+	Assets  []asset
 }
 
 func get(url string, timeout time.Duration) *http.Response {
@@ -152,12 +153,12 @@ func latest(current string) (string, asset) {
 	var best asset
 	found := false
 	for _, rel := range list {
-		if rel.Draft {
+		if rel.Draft || rel.Preview {
 			continue
 		}
 		for _, a := range rel.Assets {
 			m := re.FindStringSubmatch(a.Name)
-			if m == nil || a.URL != repo+"download/"+rel.Tag+"/"+a.Name || !strings.Contains(rel.Tag, m[1]) {
+			if m == nil || a.URL != repo+"download/"+rel.Tag+"/"+a.Name || rel.Tag != "v"+m[1] {
 				continue
 			}
 			found = true
@@ -248,7 +249,9 @@ func main() {
 		if e == nil {
 			emit(M{"bytes": i.Size()})
 		} else {
-			emit(M{"bytes": 0})
+			progress, _ := os.ReadFile(filepath.Join(dir, "prepare.progress"))
+			size, _ := strconv.ParseUint(string(progress), 10, 63)
+			emit(M{"bytes": size})
 		}
 		return
 	}
@@ -264,13 +267,23 @@ func main() {
 		} else if e != syscall.Errno(87) {
 			panic(e)
 		}
-		_, a := latest(args[3])
-		if !validInstaller(a) || a.Name != args[4] || a.Digest != args[5] {
-			panic("the published GitHub installer changed before installation")
+		name, digest := args[4], args[5]
+		size, err := strconv.ParseInt(args[6], 10, 64)
+		must(err)
+		a := asset{Name: name, Digest: digest, Size: size}
+		if !validInstaller(a) {
+			panic("invalid update handoff")
 		}
 		file := filepath.Join(dir, a.Name)
-		verify(file, a)
-		must(exec.Command(file).Run())
+		browser := args[7]
+		profile := args[8]
+		defer func() {
+			if failure := recover(); failure != nil {
+				_ = exec.Command(browser, "--user-data-dir="+profile).Start()
+				panic(failure)
+			}
+		}()
+		runUpdateInstaller(file, a, "--sonect-apply-update", browser, profile)
 		return
 	}
 	v, a := latest(args[3])
@@ -291,7 +304,7 @@ func main() {
 		return
 	}
 	if a.Name == "" {
-		panic("no newer Preview installer is available")
+		panic("no newer Sonect installer is available")
 	}
 	if !validInstaller(a) {
 		panic("GitHub release is missing a valid installer size or SHA-256 digest")
@@ -306,6 +319,8 @@ func main() {
 			panic(fmt.Errorf("cannot lock the update cache at %s: %w", dir, e))
 		}
 		defer syscall.CloseHandle(lock)
+		progressFile := filepath.Join(dir, "prepare.progress")
+		_ = os.Remove(progressFile)
 		r := get(a.URL, 15*time.Minute)
 		defer r.Body.Close()
 		part := filepath.Join(dir, "preview.part")
@@ -317,7 +332,12 @@ func main() {
 		must(e)
 		must(f.Close())
 		verify(part, a)
+		must(os.WriteFile(progressFile, []byte(strconv.FormatInt(a.Size, 10)), 0600))
+		defer os.Remove(progressFile)
 		must(os.Rename(part, file))
+		self, err := os.Executable()
+		must(err)
+		runUpdateInstaller(file, a, "--sonect-prepare-update", filepath.Join(filepath.Dir(self), "Sonect.exe"))
 		emit(M{"version": v})
 		return
 	}
@@ -325,6 +345,9 @@ func main() {
 		panic("operation")
 	}
 	verify(file, a)
+	if info, err := os.Stat(file + ".prepared"); err != nil || !info.IsDir() {
+		panic("the downloaded update has not been prepared")
+	}
 	self, e := os.Executable()
 	must(e)
 	// The installed helper must be unlocked when the installer replaces it.
@@ -334,8 +357,27 @@ func main() {
 	binary, e := os.ReadFile(self)
 	must(e)
 	must(os.WriteFile(worker, binary, 0700))
-	cmd := exec.Command(worker, "wait", args[2], args[3], a.Name, a.Digest)
+	browser := filepath.Join(filepath.Dir(self), "Sonect.exe")
+	cmd := exec.Command(worker, "wait", args[2], args[3], a.Name, a.Digest,
+		strconv.FormatInt(a.Size, 10), browser, args[4])
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	must(cmd.Start())
 	emit(M{"launched": true})
+}
+
+func runUpdateInstaller(file string, a asset, arguments ...string) {
+	// Keep the verified bytes immutable until the child finishes reading them.
+	path, err := syscall.UTF16PtrFromString(file)
+	must(err)
+	handle, err := syscall.CreateFile(path, syscall.GENERIC_READ, syscall.FILE_SHARE_READ,
+		nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
+	must(err)
+	defer syscall.CloseHandle(handle)
+	verify(file, a)
+	command := exec.Command(file, arguments...)
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	output, err := command.CombinedOutput()
+	if err != nil {
+		panic(fmt.Errorf("installer: %w %s", err, strings.TrimSpace(string(output))))
+	}
 }

@@ -82,3 +82,62 @@ body{height:100dvh}.card{max-height:calc(100dvh - 68px);display:flex;flex-direct
 #actionDialog.imp2 .imp2-foot button{min-height:0;padding:7px 16px}
 .row.import-line .copy{flex:1 1 auto}
 .row.import-line .import-mark{flex:0 0 24px}
+
+.card { height: min(748px, calc(100dvh - 68px)); }
+.hero { height: clamp(120px, 30dvh, 230px); }
+.brand { top: 24px; left: 34px; z-index: 1; }
+.brand img { width: 42px; height: 42px; }
+#art { top: 16px; right: 24px; transform: scale(.74); transform-origin: top right; }
+.content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 22px 34px 0;
+}
+.content > * { flex-shrink: 0; }
+.counter { align-self: flex-start; }
+.content h1 { margin: 12px 0 8px; }
+.content h1:focus-visible { outline: none; }
+.content .description, .content p.note { color: #c3ccd7; }
+.content p.note { margin: 12px 0; }
+.actions, .actions:has(button:nth-child(2):last-child) {
+  position: sticky;
+  bottom: 0;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: auto;
+  padding: 12px 0 18px;
+  background: linear-gradient(90deg, #242628, #1d1f20);
+}
+.actions button,
+.actions .primary,
+.actions:has(button:nth-child(2):last-child) button,
+.actions:has(button:nth-child(2):last-child) .primary {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 8px 15px;
+}
+.card button.primary::after { content: none; }
+.card button:not(.primary, .link):enabled:hover {
+  background: #ffffff19;
+  border-color: #9da8b5;
+}
+.card button.primary:enabled:hover { background: #dcecff; }
+.card button.link:enabled:hover { color: #fff; }
+.vpn-input { min-height: 48px; padding: 10px 16px; }
+.privacy .row { gap: 12px; padding: 10px 12px; }
+.privacy .symbol { flex: 0 0 32px; width: 32px; height: 32px; border-radius: 8px; }
+.privacy .line-icon { width: 20px; height: 20px; }
+.privacy input[type=checkbox] { width: 44px; height: 24px; }
+.privacy input[type=checkbox]::before { content: none; }
+.privacy input[type=checkbox]::after { width: 18px; height: 18px; }
+.privacy input[type=checkbox]:checked::after { left: 23px; }
+@media (max-height: 850px) {
+  .card { height: min(748px, calc(100dvh - 40px)); }
+}
+@media (max-height: 650px), (max-width: 540px) {
+  .card { height: calc(100dvh - 24px); }
+  .content { padding-inline: 18px; }
+  .brand { left: 18px; top: 18px; }
+  #art { top: 12px; right: 10px; transform: scale(.48); }
+}

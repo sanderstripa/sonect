@@ -3923,6 +3923,19 @@ void SouluMessageHandler::Request(const base::ListValue& args) {
         }
       }
     }
+    if ((payload.GetDict().FindString("homeMode") ||
+         payload.GetDict().FindString("homeUrl")) &&
+        !browser_->GetProfile()->IsOffTheRecord() &&
+        !profile_prefs->IsManagedPreference(prefs::kHomePage) &&
+        !profile_prefs->IsManagedPreference(prefs::kHomePageIsNewTabPage)) {
+      const auto address = PreferredPage(Settings(), "homeMode", "homeUrl",
+                                         false);
+      profile_prefs->SetBoolean(prefs::kHomePageIsNewTabPage,
+                                IsSonectHome(address));
+      if (!IsSonectHome(address)) {
+        profile_prefs->SetString(prefs::kHomePage, address.spec());
+      }
+    }
     if (download_path) {
       for (const char* key : {prefs::kDownloadDefaultDirectory, prefs::kSaveFileDefaultDirectory}) {
         if (profile_prefs->IsManagedPreference(key)) continue;
