@@ -107,19 +107,26 @@ type release struct {
 	Assets []asset
 }
 
-func get(url string) *http.Response {
-	client := http.Client{Timeout: 15 * time.Minute, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+func get(url string, timeout time.Duration) *http.Response {
+	client := http.Client{Timeout: timeout, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 		h := r.URL.Hostname()
 		if len(via) > 4 || r.URL.Scheme != "https" || (h != "github.com" && !strings.HasSuffix(h, ".githubusercontent.com")) {
-			return fmt.Errorf("redirect")
+			return fmt.Errorf("blocked GitHub redirect to %s (%s)", r.URL.Hostname(), r.URL.Scheme)
 		}
 		return nil
 	}}
-	r, e := client.Get(url)
+	req, e := http.NewRequest(http.MethodGet, url, nil)
 	must(e)
+	req.Header.Set("User-Agent", "Sonect-Preview-Updater")
+	// Release metadata and signed CDN redirects must be fresh.
+	req.Header.Set("Cache-Control", "no-cache")
+	r, e := client.Do(req)
+	if e != nil {
+		panic(fmt.Errorf("request to %s: %w", req.URL.Hostname(), e))
+	}
 	if r.StatusCode != 200 {
 		r.Body.Close()
-		panic(r.Status)
+		panic(fmt.Errorf("%s returned HTTP %s", r.Request.URL.Hostname(), r.Status))
 	}
 	return r
 }
@@ -137,7 +144,7 @@ func newer(a, b string) bool {
 	return false
 }
 func latest(current string) (string, asset) {
-	r := get("https://api.github.com/repos/sanderstripa/sonect/releases?per_page=50")
+	r := get("https://api.github.com/repos/sanderstripa/sonect/releases?per_page=50", 30*time.Second)
 	defer r.Body.Close()
 	var list []release
 	must(json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&list))
@@ -165,6 +172,12 @@ func latest(current string) (string, asset) {
 	}
 	return current, best
 }
+func validInstaller(a asset) bool {
+	return a.Size > 0 &&
+		regexp.MustCompile(`^Sonect-[0-9]+[.][0-9]+[.][0-9]+-Preview-Release-x64[.]exe$`).MatchString(a.Name) &&
+		regexp.MustCompile(`^sha256:[0-9a-f]{64}$`).MatchString(a.Digest)
+}
+
 func verify(file string, a asset) {
 	f, e := os.Open(file)
 	must(e)
@@ -172,8 +185,11 @@ func verify(file string, a asset) {
 	hash := sha256.New()
 	size, e := io.Copy(hash, f)
 	must(e)
-	if size != a.Size || fmt.Sprintf("sha256:%x", hash.Sum(nil)) != a.Digest {
-		panic("SHA-256")
+	if size != a.Size {
+		panic(fmt.Errorf("installer size mismatch: received %d bytes, expected %d", size, a.Size))
+	}
+	if fmt.Sprintf("sha256:%x", hash.Sum(nil)) != a.Digest {
+		panic("installer failed SHA-256 verification")
 	}
 }
 func main() {
@@ -249,8 +265,8 @@ func main() {
 			panic(e)
 		}
 		_, a := latest(args[3])
-		if a.Name == "" || a.Name != args[4] || a.Digest != args[5] {
-			panic("release changed")
+		if !validInstaller(a) || a.Name != args[4] || a.Digest != args[5] {
+			panic("the published GitHub installer changed before installation")
 		}
 		file := filepath.Join(dir, a.Name)
 		verify(file, a)
@@ -259,6 +275,9 @@ func main() {
 	}
 	v, a := latest(args[3])
 	if op == "check" {
+		if a.Name != "" && !validInstaller(a) {
+			panic("GitHub release is missing a valid installer size or SHA-256 digest")
+		}
 		entries, _ := os.ReadDir(dir)
 		for _, entry := range entries {
 			if entry.IsDir() && strings.HasPrefix(entry.Name(), "handoff-") {
@@ -271,12 +290,23 @@ func main() {
 		emit(M{"version": v, "size": a.Size})
 		return
 	}
-	if a.Name == "" || !regexp.MustCompile("^sha256:[0-9a-f]{64}$").MatchString(a.Digest) {
-		panic("missing SHA-256")
+	if a.Name == "" {
+		panic("no newer Preview installer is available")
+	}
+	if !validInstaller(a) {
+		panic("GitHub release is missing a valid installer size or SHA-256 digest")
 	}
 	file := filepath.Join(dir, a.Name)
 	if op == "download" {
-		r := get(a.URL)
+		lockPath, e := syscall.UTF16PtrFromString(filepath.Join(dir, "download.lock"))
+		must(e)
+		lock, e := syscall.CreateFile(lockPath, syscall.GENERIC_WRITE, 0, nil,
+			syscall.OPEN_ALWAYS, syscall.FILE_ATTRIBUTE_NORMAL, 0)
+		if e != nil {
+			panic(fmt.Errorf("cannot lock the update cache at %s: %w", dir, e))
+		}
+		defer syscall.CloseHandle(lock)
+		r := get(a.URL, 15*time.Minute)
 		defer r.Body.Close()
 		part := filepath.Join(dir, "preview.part")
 		f, e := os.Create(part)

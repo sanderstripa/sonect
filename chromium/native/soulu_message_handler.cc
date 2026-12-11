@@ -3951,10 +3951,7 @@ void SouluMessageHandler::Request(const base::ListValue& args) {
   }
   if (action == "browser.home" && active) {
     Reply(id, true, base::Value());
-    const auto url = PreferredPage(Settings(), "homeMode", "homeUrl",
-                                   browser_->GetProfile()->IsOffTheRecord());
-    active->GetController().LoadURL(url, content::Referrer(),
-                                    ui::PAGE_TRANSITION_AUTO_TOPLEVEL, "");
+    chrome::ExecuteCommand(browser_, IDC_HOME);
     return;
   }
   if (action == "browser.newIncognito") {
@@ -4130,9 +4127,16 @@ void SouluMessageHandler::Request(const base::ListValue& args) {
                     base::TaskPriority::USER_VISIBLE},
         base::BindOnce([](base::CommandLine cmd) {
           std::string output;
-          if (!base::GetAppOutput(cmd, &output)) return base::Value();
-          return base::JSONReader::Read(output, base::JSON_PARSE_RFC)
-              .value_or(base::Value());
+          if (!base::GetAppOutput(cmd, &output)) {
+            return base::Value(base::DictValue().Set(
+                "error", "Could not run sonect-settings.exe"));
+          }
+          auto result = base::JSONReader::Read(output, base::JSON_PARSE_RFC);
+          if (!result || !result->is_dict()) {
+            return base::Value(base::DictValue().Set(
+                "error", "Invalid response from sonect-settings.exe"));
+          }
+          return std::move(*result);
         }, std::move(command)),
         base::BindOnce([](base::WeakPtr<SouluMessageHandler> self,
                           base::Value request_id, bool install, base::Value result) {

@@ -38,10 +38,16 @@
     const waitsForAuthentication = data.action === 'browser.passwords.reveal' ||
         data.action === 'browser.passwords.copy';
     const waitsForImport = data.action === 'browser.import.run';
+    let timeoutMs = ['browser.translate.model', 'browser.adblock.update'].includes(data.action) ? 125000 : 15000;
+    if (data.action === 'browser.settings.service') {
+      // Include the release lookup and final file verification in the budget.
+      if (data.payload === 'download') timeoutMs = 16 * 60 * 1000;
+      if (data.payload === 'check' || data.payload === 'install') timeoutMs = 60 * 1000;
+    }
     const timeout = usesFilePicker || waitsForAuthentication || waitsForImport ? null : setTimeout(() => {
       pending.delete(id);
       onFailure?.(408, 'Native Chromium request timed out');
-    }, ['browser.translate.model', 'browser.adblock.update'].includes(data.action) ? 125000 : 15000);
+    }, timeoutMs);
     pending.set(id, {onSuccess, onFailure, timeout});
     try { chrome.send('soulu.request', [id, data.action, data.payload ?? null]); }
     catch (error) { window.souluChromiumReply(id, false, error.message); }

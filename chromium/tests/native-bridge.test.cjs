@@ -62,6 +62,22 @@ test('native failures and timeouts never resolve as successful functionality', (
   assert.equal(successes, 0);
   assert.deepEqual(failures.map(v => v[0]), [501, 408]);
 });
+test('Preview downloads remain pending after the standard bridge deadline', () => {
+  const scheduled = [];
+  const {context, sent} = host({
+    setTimeout: (_, delay) => scheduled.push(delay),
+  });
+  let downloaded;
+  for (const payload of ['download', 'progress']) {
+    context.cefQuery({
+      request: JSON.stringify({action: 'browser.settings.service', payload}),
+      onSuccess: value => { downloaded = JSON.parse(value); },
+    });
+  }
+  assert.deepEqual(scheduled, [16 * 60 * 1000, 15000]);
+  context.souluChromiumReply(sent[0][1][0], true, {version: '1.0.95'});
+  assert.deepEqual(downloaded, {version: '1.0.95'});
+});
 test('malformed and persistent requests never reach native handlers', () => {
   const {context, sent} = host();
   let errors = 0;

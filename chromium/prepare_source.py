@@ -341,6 +341,34 @@ def plan(source):
         f'inline constexpr char kSonectVersion[] = "{version}";\n\n'
         '#endif  // CHROME_BROWSER_UI_WEBUI_BROWSER_SONECT_VERSION_H_\n'
     ).encode()
+    name = "chrome/browser/profiles/profile_impl.cc"
+    writes[name] = replace_once(originals[name],
+        "  if (GetPrefs()->GetBoolean(prefs::kHomePageIsNewTabPage))",
+        """#if BUILDFLAG(IS_WIN)
+  // Both the native Home command and the Sonect toolbar use the saved mode.
+  const auto* profile_prefs = GetPrefs();
+  if (!profile_prefs->IsManagedPreference(prefs::kHomePage) &&
+      !profile_prefs->IsManagedPreference(prefs::kHomePageIsNewTabPage)) {
+    const auto& settings = profile_prefs->GetDict("soulu.settings");
+    const auto* mode = settings.FindString("homeMode");
+    if (mode && *mode == "blank") {
+      return GURL("about:blank");
+    }
+    if (mode && *mode == "custom") {
+      if (const auto* address = settings.FindString("homeUrl")) {
+        const GURL custom_url(*address);
+        if (custom_url.is_valid() && custom_url.SchemeIsHTTPOrHTTPS() && !custom_url.has_username() &&
+            !custom_url.has_password()) {
+          return custom_url;
+        }
+      }
+    }
+    if (mode) {
+      return chrome::ChromeUINewTabURLAsGURL();
+    }
+  }
+#endif
+  if (GetPrefs()->GetBoolean(prefs::kHomePageIsNewTabPage))""").encode()
     name = native_dir + "BUILD.gn"
     text = replace_once(originals[name], 'source_set("impl") {\n  sources = [',
         'source_set("impl") {\n  sources = [\n    "sonect_permission_prompt.cc",\n    "sonect_permission_prompt.h",\n'
