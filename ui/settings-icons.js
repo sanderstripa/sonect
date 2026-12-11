@@ -27,6 +27,8 @@
     reading:'<path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zm0 0v14M6 9h3M6 12h3M15 9h3M15 12h3"/>',
     extensions:'<path d="M4 4h6V2a2 2 0 0 1 4 0v2h6v6h2a2 2 0 0 1 0 4h-2v6h-6v-2a2 2 0 0 0-4 0v2H4Z"/>',
     translation:'<path d="M3 5h12M9 2v3M5 5c1 6 4 9 9 12M13 5c-1 6-4 9-10 12M13 22l5-12 5 12M15 18h6"/>',
+    memory:'<rect x="3" y="6" width="18" height="10" rx="2"/><path d="M7 10v2m5-2v2m5-2v2M7 16v3m5-3v3m5-3v3"/>',
+    disk:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 13h18m-5 3h2"/>',
     performance:'<path d="M3 18a9 9 0 1 1 18 0M12 15l5-7M4 18h16"/><circle cx="12" cy="15" r="2"/>',
     profiles:'<circle cx="10" cy="7.5" r="3.5"/><path d="M3.5 20v-2a6.5 6.5 0 0 1 13 0v2M17 4a3.5 3.5 0 0 1 0 7M19 14a5 5 0 0 1 2 4v2"/>',
     about:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/>',

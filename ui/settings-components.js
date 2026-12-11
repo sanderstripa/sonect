@@ -17,7 +17,8 @@
    const rollback=button(t('Откатить','Roll back'),()=>run(async()=>{await manage({component:id,operation:'rollback'});state(await manage({component:id,operation:'status'}));note.textContent=t('Предыдущая версия восстановлена. Переподключите действующий VPN.','Previous version restored. Reconnect an active VPN.');}));rollback.disabled=true;
    select.onchange=()=>{custom.hidden=select.value!=='custom';if(!custom.hidden)custom.focus();};
    actions.append(check,select,custom,install,rollback);const support=el('p',id==='xray'?t('Поддержка: VLESS encryption, TCP/RAW, WebSocket, gRPC, XHTTP (extra/downloadSettings), TLS и REALITY.','Support: VLESS encryption, TCP/RAW, WebSocket, gRPC, XHTTP (extra/downloadSettings), TLS and REALITY.'):t('Поддержка: HTTPMask legacy/stream/poll/auto/ws, multiplex off/auto/on, TLS/Host/path, AEAD, directional ASCII, packed downlink и ротация таблиц.','Support: HTTPMask legacy/stream/poll/auto/ws, multiplex off/auto/on, TLS/Host/path, AEAD, directional ASCII, packed downlink and table rotation.'),'note');
-   installed.classList.add('component-installed');latest.classList.add('component-releases');card.append(heading,installed,latest,support,actions,note,error);host.append(card);
+   installed.classList.add('component-installed');latest.classList.add('component-releases');const header=el('div',undefined,'component-heading');header.append(heading,installed);
+   card.append(header,latest,support,actions,note,error);host.append(card);
    readStatuses.push(async()=>{
     const generation=operation;
     try {

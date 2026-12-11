@@ -71,7 +71,6 @@ def plan(source):
     settings = replace_once(settings, "{id:'updates',ru:'Обновления',en:'Updates'",
         "{id:'updates',ru:'О Sonect',en:'About Sonect'")
     settings = replace_once(settings, "tags:'cef chromium версия version'", "tags:'chromium версия version'")
-    settings = replace_once(settings, ",['CEF',state.update?.cef]", "")
     settings = replace_once(settings, "const host=el('div',undefined,'extensions-surface');host.id='extensionsSurface';n.append(host);",
         "const host=el('div',undefined,'extensions-surface');host.id='extensionsSurface';host.hidden=true;n.append(host);")
     settings = replace_once(settings, 'Режим разработчика» ниже', 'Режим разработчика» на странице установленных расширений')

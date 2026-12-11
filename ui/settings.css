@@ -194,3 +194,41 @@ dialog.imp2 .imp2-pw small .imp2-chip{display:flex;width:max-content;margin:4px 
 .component-releases{display:flex;flex-wrap:wrap;gap:8px}
 .component-releases span{padding:4px 8px;background:var(--field);border-radius:6px}
 .mode-choice .segments label:has(input:checked):after{content:'✓';position:absolute;right:6px;top:3px}
+
+.startup-page-group{--page-control-width:26rem;margin-bottom:16px}
+.startup-page-group .row{padding-block:6px;min-height:42px}
+.startup-page-group .page-choice .segments{width:min(100%,var(--page-control-width));margin-left:auto}
+.startup-page-group .segments label{flex:1 1 0;min-width:0;padding-inline:4px;text-align:center;overflow-wrap:anywhere}
+.startup-page-group .row>input[type=url]{width:min(100%,var(--page-control-width));max-width:none;margin-left:auto}
+.card:has(.vpn-profile-manager) .row:has(.vpn-profile-manager){padding-bottom:0}
+.vpn-profile-manager>.note:empty{display:none}
+.component-card{padding:4px 0 12px}
+.component-card+.component-card{padding-top:12px}
+.component-heading{display:flex;align-items:baseline;gap:8px 14px;flex-wrap:wrap}
+.component-heading h4,.component-heading .component-installed{margin:0}
+.component-releases{gap:4px 14px}
+.component-releases span{padding:0;background:transparent}
+.component-actions{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto}
+.component-actions select,.component-actions .sonect-select{width:100%;min-width:0}
+.component-actions input[type=text]{grid-column:2;grid-row:2;width:100%}
+.component-card .note:empty{display:none}
+.row.resource-strip{grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:8px}
+.resource-card{display:flex;flex-direction:column;min-width:0;padding:12px;border:1px solid var(--line);border-radius:8px}
+.resource-title{display:flex;align-items:center;gap:5px;color:var(--muted);font:var(--type-settingsCaption);overflow-wrap:anywhere}
+.resource-title svg{width:16px;height:16px}
+.resource-card .resource-value{margin:8px 0 3px;font:var(--type-settingsDialogTitle);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.resource-card .resource-value.pending{font:var(--type-settingsRow)}
+.resource-chart{height:48px;margin-top:auto;display:flex;align-items:end}
+.resource-chart svg{width:100%;height:100%;stroke:var(--text);stroke-width:2}
+.card.import-methods{grid-template-columns:repeat(2,minmax(0,1fr))}
+.import-methods>.row>span{flex:1 1 auto}
+.about-hero{flex-direction:column;gap:5px;text-align:center;margin:4px 0 24px}
+.about-hero p{margin:0}
+.row.about-updates{border:0;flex-direction:column;gap:8px;padding-bottom:0}
+.about-updates small{margin:0}
+.about-updates progress{width:min(220px,100%);accent-color:var(--accent)}
+@media(max-width:620px){
+  .component-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .component-actions input[type=text]{grid-row:auto}
+  .resource-card{padding:7px}
+}
