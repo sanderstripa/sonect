@@ -1,4 +1,10 @@
 {
+  "components/browser_apis/tab_drag/testing/toy_tab_drag_window_adapter.h": "7b114effda23b9aea61a9d809ce52085e8209743a1a3a1d7efbe618424ad0396",
+  "components/browser_apis/tab_drag/testing/toy_tab_drag_window_adapter.cc": "9910516958e0a66c6764ea385809ba169a67c079b840790d9cf3ad6b9256ff1c",
+  "components/browser_apis/tab_drag/adapters/tab_drag_window_adapter.h": "a7b20780abe3302770edbebdb96d660cd2d28dfd32e001a201cc149595eb5bf6",
+  "components/browser_apis/tab_drag/sessions/tab_drag_session.cc": "925a4e8d6184520502b90cbab6be1fc2b88878c966f53180576b7e1f8186961f",
+  "chrome/browser/ui/tabs/tab_drag_api/desktop_tab_drag_impl/tab_drag_window_adapter_impl.h": "066e8fef015cb474a4db2de7f8fa1dcaa2c2c2e4746d94c03d94eeb75107c8a4",
+  "chrome/browser/ui/tabs/tab_drag_api/desktop_tab_drag_impl/tab_drag_window_adapter_impl.cc": "2b70899f73f4d72041a4d231508376b87d87475dd7310e2187d953ceadf37f6c",
   "chrome/browser/net/BUILD.gn": "8845af86736c60a131e0ca62ee510a6404925bad67c14f86bda109ed7df79b2c",
   "chrome/browser/chrome_content_browser_client.cc": "563401c825839f7f745d857ced94a67193162480e3b283fae1f5060da2e3622e",
   "chrome/browser/ui/webui_browser/BUILD.gn": "22fb5740ce133047ca13628ee012bbdd88e87442f435487e1802116769821fcf",

@@ -62,6 +62,7 @@ def plan(source):
         '  <link rel="stylesheet" href="host.css">')
     index = replace_once(index, '</body>',
         '  <script type="module" src="content-host.js"></script>\n'
+        '  <script type="module" src="tab-drag.js"></script>\n'
         '  <script type="module" src="settings-surface.js"></script>\n'
         '  <script type="module" src="onboarding-surface.js"></script>\n</body>')
     index = replace_once(index, "script-src 'self' 'wasm-unsafe-eval'",
@@ -220,20 +221,10 @@ def plan(source):
     renderer = replace_once(assets["renderer.js"].decode(),
         'window.browserShell.toolbarMenu();',
         'window.browserShell.toolbarMenu(event.clientX,event.clientY);')
+    # The Webium drag service owns capture and cross-window migration.
     renderer = replace_once(renderer,
-        '      if(Math.abs(dx)<5||Math.abs(dx)<Math.abs(dy))return;',
-        '      if(Math.max(Math.abs(dx),Math.abs(dy))<5)return;')
-    renderer = replace_once(renderer,
-        "  strip.addEventListener('pointerup',()=>{",
-        "  strip.addEventListener('pointerup',event=>{")
-    renderer = replace_once(renderer,
-        '    if(active&&target!==index)window.browserShell.reorderTab',
-        '''    if(active&&(event.clientX<0||event.clientY<0||
-                event.clientX>=window.innerWidth||event.clientY>=window.innerHeight)){
-      window.browserShell.detachTab(tabId(node)).catch(console.error);
-      return;
-    }
-    if(active&&target!==index)window.browserShell.reorderTab''')
+        "for(const strip of [tabStrip,classicPinnedTabs,$('#compactTabFlow')])enableTabReordering(strip);",
+        "")
     assets["renderer.js"] = renderer.encode()
     assets["translation-service.js"] = replace_once(assets["translation-service.js"].decode(),
         "bytes=response instanceof ArrayBuffer?response:response.buffer;",
@@ -438,6 +429,56 @@ def plan(source):
     text = replace_once(text, '  source->AddResourcePaths(kTabStripApiResources);',
         '  source->AddFrameAncestor(GURL("chrome://webui-browser/"));\n'
         '  source->AddResourcePaths(kTabStripApiResources);')
+    writes[name] = text.encode()
+    # Scope docking to compatible, visible browser windows. Chromium's
+    # Webium drag session is shared by regular and off-the-record windows.
+    name = "components/browser_apis/tab_drag/adapters/tab_drag_window_adapter.h"
+    writes[name] = replace_once(originals[name], "  virtual void Activate() = 0;",
+        "  virtual void Activate() = 0;\n\n"
+        "  virtual bool CanAttachTo(const TabDragWindowAdapter& target) const = 0;").encode()
+    toy_adapter = "components/browser_apis/tab_drag/testing/toy_tab_drag_window_adapter"
+    name = toy_adapter + ".h"
+    writes[name] = replace_once(originals[name], "  bool activated() const",
+        "  bool CanAttachTo(const TabDragWindowAdapter& target) const override;\n"
+        "  bool activated() const").encode()
+    name = toy_adapter + ".cc"
+    writes[name] = replace_once(originals[name], "gfx::Rect ToyTabDragWindowAdapter::GetBoundsInScreen() const {",
+        "bool ToyTabDragWindowAdapter::CanAttachTo(const TabDragWindowAdapter&) const {\n"
+        "  return true;\n}\n\n"
+        "gfx::Rect ToyTabDragWindowAdapter::GetBoundsInScreen() const {").encode()
+    adapter = "chrome/browser/ui/tabs/tab_drag_api/desktop_tab_drag_impl/tab_drag_window_adapter_impl"
+    name = adapter + ".h"
+    writes[name] = replace_once(originals[name], "  void Activate() override;",
+        "  void Activate() override;\n"
+        "  bool CanAttachTo(const tabs_api::TabDragWindowAdapter& target) const override;").encode()
+    name = adapter + ".cc"
+    text = replace_once(originals[name], "void TabDragWindowAdapterImpl::Activate() {",
+        """bool TabDragWindowAdapterImpl::CanAttachTo(
+            const tabs_api::TabDragWindowAdapter& target) const {
+          auto* browser = GlobalBrowserCollection::GetInstance()->FindBrowserWithWindow(
+              target.GetNativeWindow());
+          return browser && browser->GetProfile() == browser_window_->GetProfile() &&
+                 browser->GetType() == BrowserWindowInterface::TYPE_NORMAL &&
+                 browser->GetWindow()->IsVisible() && !browser->GetWindow()->IsMinimized();
+        }
+
+        void TabDragWindowAdapterImpl::Activate() {""".replace("\n        ", "\n"))
+    text = replace_once(text, "views::Widget::MoveLoopEscapeBehavior::kHide",
+        "views::Widget::MoveLoopEscapeBehavior::kDontHide")
+    text = replace_once(text, "    std::unique_ptr<tabs::TabModel> detached_tab =",
+        "    const bool pinned = source_model->IsTabPinned(index);\n"
+        "    std::unique_ptr<tabs::TabModel> detached_tab =")
+    writes[name] = replace_once(text, "    int add_types = AddTabTypes::ADD_NONE;",
+        "    int add_types = pinned ? AddTabTypes::ADD_PINNED : AddTabTypes::ADD_NONE;").encode()
+    name = "components/browser_apis/tab_drag/sessions/tab_drag_session.cc"
+    text = replace_once(originals[name], "  if (!window) {\n    return false;\n  }",
+        "  auto* source = registry()->Get(dragged_window_);\n"
+        "  if (!window || !source || !source->CanAttachTo(*window)) {\n"
+        "    return false;\n  }")
+    text = replace_once(text, '  CHECK(target_id) << "Source window must have a registered drop target";',
+        "  if (!target_id) {\n    return false;\n  }")
+    text = replace_once(text, '  CHECK(bounds_opt) << "Active drop target must have cached bounds";',
+        "  if (!bounds_opt || bounds_opt->IsEmpty()) {\n    return false;\n  }")
     writes[name] = text.encode()
     name = "chrome/common/chrome_features.cc"
     net_build = "chrome/browser/net/BUILD.gn"
