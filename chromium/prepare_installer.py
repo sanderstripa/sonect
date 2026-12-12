@@ -172,14 +172,27 @@ func verifyRuntime(raw []byte, stage string) error {""")
         return
     }""")
     writes[entry] = entry_text.encode()
+    start = source.index("func (a *Adapter) Remove() error {")
+    end = source.index("\n}", start) + len("\n}")
+    source = source[:start] + source[end:]
+    source = replace_once(source,
+        f'func (a *Adapter) AfterRemoval() error {{ return core.CleanupUninstaller(a.dir, "{uninstaller}") }}\n',
+        '')
+    source = replace_once(source, "\tupdateStage string", "\tupdateStage string\n\tcleanup []string")
+    for name in ("uninstall_windows.go", "uninstall_windows.ps1"):
+        writes[adapter / name] = (ROOT / "installer" / name).read_bytes()
     writes[file] = source.encode()
 
-    for file in adapter.glob("*_test.go"):
-        text = file.read_text(encoding="utf-8")
-        text = text.replace("Soulu.exe", executable).replace("verifyCEF", "verifyChromium")
-        text = text.replace("BundledCEFIntegrity", "BundledChromiumIntegrity")
-        text = text.replace('Lifecycle(t, "soulu",', 'Lifecycle(t, "sonect-native",')
-        writes[file] = text.encode()
+    # The generic lifecycle test assumes deletion preserves browser profiles
+    # and calls Remove directly from the test executable. Sonect's uninstaller
+    # requires explicit user consent from the installed executable.
+    writes[adapter / "lifecycle_windows_test.go"] = (
+        ROOT / "installer" / "uninstall_windows_test.go").read_bytes()
+    file = adapter / "payload_windows_test.go"
+    text = file.read_text(encoding="utf-8")
+    text = text.replace("Soulu.exe", executable).replace("verifyCEF", "verifyChromium")
+    text = text.replace("BundledCEFIntegrity", "BundledChromiumIntegrity")
+    writes[file] = text.encode()
 
     file = core / "core/files_windows.go"
     text = file.read_text(encoding="utf-8").replace("Uninstall Soulu.exe", uninstaller)
@@ -261,13 +274,17 @@ func applyPrepared(stage, root string, m FileManifest, seen map[string]bool, pro
         p, e := OwnedPath(root, name)""")
     text = replace_once(text, "previous.Product == product", "previous.Product == m.Product")
     writes[file] = text.encode()
-    file = core / "internal/adaptertest/lifecycle_windows.go"
-    text = file.read_text(encoding="utf-8")
-    text = replace_once(text, '"soulu": "Soulu"', '"soulu": "Soulu", "sonect-native": "SonectChromium"')
-    text = replace_once(text, '\tcase "soulu":',
-                        '\tcase "sonect-native":\n'
-                        '\t\tprofile = filepath.Join(os.Getenv("LOCALAPPDATA"), "Sonect", '
-                        '"User Data", "installer-ci-sentinel.txt")\n\tcase "soulu":')
+    file = core / "core/host_windows.go"
+    text = replace_once(file.read_text(encoding="utf-8"), '"os"', '"os"\n\t"path/filepath"')
+    text = replace_once(text, '\ticon, _ := assets.ReadFile',
+                        '\twebviewDataPath := os.Getenv("WEBVIEW2_USER_DATA_FOLDER")\n'
+                        '\tif webviewDataPath == "" {\n'
+                        '\t\troaming, err := windows.KnownFolderPath(windows.FOLDERID_RoamingAppData, 0)\n'
+                        '\t\tif err != nil { return err }\n'
+                        '\t\twebviewDataPath = filepath.Join(roaming, "Sonect Setup")\n'
+                        '\t}\n\ticon, _ := assets.ReadFile')
+    text = replace_once(text, 'WebviewUserDataPath: os.Getenv("WEBVIEW2_USER_DATA_FOLDER")',
+                        'WebviewUserDataPath: webviewDataPath')
     writes[file] = text.encode()
 
     file = web / "setup.js"
@@ -282,6 +299,19 @@ func applyPrepared(stage, root string, m FileManifest, seen map[string]bool, pro
         ("${t.version} ${config.version}", "${t.version} ${config.version} Preview"),
     ):
         text = text.replace(old, new)
+    # The shared UI preserves data for other products. Sonect has one removal
+    # flow and delegates final cleanup until the setup window exits.
+    text += """
+text.ru.removeDescription = 'Все данные Sonect, включая профили, историю, закладки, пароли и ключи VPN, будут удалены безвозвратно.';
+text.en.removeDescription = 'All Sonect data, including profiles, history, bookmarks, passwords and VPN keys, will be permanently deleted.';
+if (uninstall) {
+    text.ru.error = 'Не удалось завершить удаление Sonect.';
+    text.en.error = 'Sonect removal could not finish.';
+}
+render();
+"""
+    text = replace_once(text, ";installed=true;$('progress').value=100;stage='finish';",
+        ";if(uninstall){await call('close');return}installed=true;$('progress').value=100;stage='finish';")
     writes[file] = text.encode()
 
     file = web / "index.html"
